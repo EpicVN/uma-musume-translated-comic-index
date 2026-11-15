@@ -1897,5 +1897,21 @@
         "aliases": [
             "akitsu"
         ]
+    },
+    {
+        "slug": "michelle-my-baby",
+        "name": "Michelle My Baby",
+        "jp": "ミシェルマイベイビー",
+        "aliases": [
+            "michelle"
+        ]
+    },
+    {
+        "slug": "agnes-flight",
+        "name": "Agnes Flighto",
+        "jp": "アグネスフライト",
+        "aliases": [
+            "agnes light"
+        ]
     }
 ]
