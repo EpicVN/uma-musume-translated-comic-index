@@ -105,6 +105,7 @@ export default async function StandalonePostPage(props: Props) {
 
   return (
     <StandaloneReaderView
+      key={`${id}-${targetTl ?? "default"}`}
       post={result.post}
       prevId={result.prevId}
       nextId={result.nextId}

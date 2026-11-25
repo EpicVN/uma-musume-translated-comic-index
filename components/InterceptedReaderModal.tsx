@@ -69,16 +69,23 @@ export default function InterceptedReaderModal({
   const libraryNav = useMemo(() => {
     if (!fromSource || activeList.length === 0) return null;
 
-    const currentIndex = activeList.findIndex((item) => {
-      const matchOrig =
-        item.origId && (item.origId === post.origId || item.origId === post.id);
-      const matchTrans =
-        item.tweetId === post.transId ||
-        item.tweetId === post.id ||
-        item.tweetId === post.origId;
+    // 1. Ưu tiên khớp chính xác mã tweet bản dịch (tránh nhầm khi 2 bản dịch chung bài gốc)
+    let currentIndex = post.transId
+      ? activeList.findIndex((item) => item.tweetId === post.transId)
+      : -1;
 
-      return matchOrig || matchTrans;
-    });
+    // 2. Fallback theo origId/id nếu không khớp trực tiếp transId
+    if (currentIndex === -1) {
+      currentIndex = activeList.findIndex((item) => {
+        const matchOrig =
+          item.origId &&
+          (item.origId === post.origId || item.origId === post.id);
+        const matchFallbackId =
+          item.tweetId === post.id || item.tweetId === post.origId;
+
+        return matchOrig || matchFallbackId;
+      });
+    }
 
     if (currentIndex === -1) return null;
 
@@ -157,6 +164,7 @@ export default function InterceptedReaderModal({
 
   return (
     <ReaderModal
+      key={`${post.id}-${post.transId ?? "default"}`}
       isOpen={true}
       post={post}
       onClose={handleClose}

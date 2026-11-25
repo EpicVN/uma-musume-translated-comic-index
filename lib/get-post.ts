@@ -20,7 +20,18 @@ export async function getPostById(id: string, filters?: PostFilterParams) {
   if (filters?.tl) {
     post = await prisma.translatedPost.findFirst({
       where: {
-        OR: [{ id: filters.tl }, { tweetId: filters.tl }],
+        AND: [
+          { OR: [{ id: filters.tl }, { tweetId: filters.tl }] },
+          {
+            OR: [
+              { id },
+              { tweetId: id },
+              { originalPostId: id },
+              { originalPost: { id } },
+              { originalPost: { tweetId: id } },
+            ],
+          },
+        ],
       },
       include: {
         translator: true,
@@ -38,15 +49,22 @@ export async function getPostById(id: string, filters?: PostFilterParams) {
   if (!post) {
     post = await prisma.translatedPost.findFirst({
       where: {
-        OR: [
-          { id },
-          { tweetId: id },
-          { originalPostId: id },
-          { originalPost: { id } },
-          { originalPost: { tweetId: id } },
+        AND: [
+          {
+            OR: [
+              { id },
+              { tweetId: id },
+              { originalPostId: id },
+              { originalPost: { id } },
+              { originalPost: { tweetId: id } },
+            ],
+          },
+          ...(filters?.translator && filters.translator !== "all"
+            ? [{ translator: { handle: filters.translator } }]
+            : []),
         ],
       },
-      orderBy: { postedAt: "desc" }, // Ưu tiên bản dịch mới nhất nếu có nhiều bản
+      orderBy: { postedAt: "desc" },
       include: {
         translator: true,
         originalPost: {

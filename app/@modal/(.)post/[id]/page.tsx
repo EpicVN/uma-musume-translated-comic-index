@@ -11,7 +11,10 @@ export default async function InterceptedPostPage(props: Props) {
   const { id } = await props.params;
   const searchParams = await props.searchParams;
 
-  // Lấy các params bộ lọc
+  const targetTl =
+    typeof searchParams.tl === "string" ? searchParams.tl : undefined;
+
+  // Lấy các params bộ lọc kèm theo ID bản dịch (?tl=...)
   const filters = {
     q: typeof searchParams.q === "string" ? searchParams.q : undefined,
     tag: typeof searchParams.tag === "string" ? searchParams.tag : undefined,
@@ -22,16 +25,18 @@ export default async function InterceptedPostPage(props: Props) {
         ? searchParams.translator
         : undefined,
     sort: typeof searchParams.sort === "string" ? searchParams.sort : undefined,
+    tl: targetTl,
   };
 
   const result = await getPostById(id, filters);
 
-  if (!result) {
+  if (!result || !result.post) {
     return notFound();
   }
 
   return (
     <InterceptedReaderModal
+      key={`${id}-${targetTl ?? "default"}`}
       post={result.post}
       prevId={result.prevId}
       nextId={result.nextId}

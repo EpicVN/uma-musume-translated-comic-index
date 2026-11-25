@@ -74,7 +74,11 @@ export default function ReaderModal({
   const lastRecordedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen || !post || !currentPostKey) return;
+    if (!isOpen) {
+      lastRecordedKeyRef.current = null;
+      return;
+    }
+    if (!post || !currentPostKey) return;
 
     if (lastRecordedKeyRef.current === currentPostKey) return;
     lastRecordedKeyRef.current = currentPostKey;
@@ -549,7 +553,7 @@ export default function ReaderModal({
                 <div className="flex flex-col gap-4 sm:gap-6 w-full max-w-lg">
                   {post.transMediaUrls.map((url, idx) => (
                     <div
-                      key={idx}
+                      key={`${post.transId}-${url || idx}`}
                       className="relative w-full rounded-2xl overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.5)] ring-1 ring-white/10 group bg-[#050b14]"
                     >
                       <Image
