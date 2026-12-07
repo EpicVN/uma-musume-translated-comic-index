@@ -186,3 +186,20 @@ model ComicReport {
   @@index([ipAddress, createdAt])
   @@index([status])
 }
+
+enum BlacklistTargetType {
+  ARTIST
+  TRANSLATOR
+  ALL
+}
+
+model BlacklistedAccount {
+  id        String              @id @default(cuid())
+  handle    String              @unique
+  type      BlacklistTargetType @default(ALL)
+  reason    String?
+  addedBy   String?
+  createdAt DateTime            @default(now())
+
+  @@index([type])
+}

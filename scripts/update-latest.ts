@@ -52,33 +52,73 @@ const CURRENT_QUARTER_WINDOW = {
 };
 
 // =========================================================================
-// 🌟 KHU VỰC CẤU HÌNH BLACKLIST TÁC GIẢ (CHẠY TRỰC TIẾP TRÊN GITHUB ACTIONS)
+// 🌟 KHU VỰC CẤU HÌNH BLACKLIST ĐỘNG TỪ DATABASE (ARTIST & TRANSLATOR)
 // =========================================================================
-const STATIC_BLACKLISTED_ARTISTS: string[] = [
-  // Điền trực tiếp handle tác giả vào đây (có hoặc không có @, hoa/thường đều được)
-  "to_zaemon",
-];
+const BLACKLISTED_ARTISTS = new Set<string>();
+const BLACKLISTED_TRANSLATORS = new Set<string>();
 
-// Chuẩn hóa toàn bộ danh sách: xóa @, trim, chuyển về chữ thường
-const BLACKLISTED_ARTISTS = new Set(
-  STATIC_BLACKLISTED_ARTISTS.map((h) =>
-    h.replace(/^@/, "").trim().toLowerCase(),
-  ).filter(Boolean),
-);
-
-// 1. Kiểm tra chính xác handle hoặc tên tác giả
-function isArtistBlacklisted(identifier?: string | null): boolean {
-  if (!identifier) return false;
-  const clean = identifier.replace(/^@/, "").trim().toLowerCase();
-  return BLACKLISTED_ARTISTS.has(clean);
+function normalizeHandle(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\//i, "")
+    .split(/[/?#]/)[0]
+    .replace(/^@/, "")
+    .trim()
+    .toLowerCase();
 }
 
-// 2. Kiểm tra văn bản (nội dung tweet / URL) có chứa bất kỳ tác giả bị chặn nào không
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function loadBlacklistFromDB(): Promise<void> {
+  BLACKLISTED_ARTISTS.clear();
+  BLACKLISTED_TRANSLATORS.clear();
+
+  const records = await prisma.blacklistedAccount.findMany({
+    select: { handle: true, type: true },
+  });
+
+  for (const item of records) {
+    const clean = normalizeHandle(item.handle);
+    if (!clean) continue;
+
+    if (item.type === "ARTIST" || item.type === "ALL") {
+      BLACKLISTED_ARTISTS.add(clean);
+    }
+    if (item.type === "TRANSLATOR" || item.type === "ALL") {
+      BLACKLISTED_TRANSLATORS.add(clean);
+    }
+  }
+
+  console.log(
+    `🛡️ Loaded blacklist from DB: ${BLACKLISTED_ARTISTS.size} artist(s), ${BLACKLISTED_TRANSLATORS.size} translator(s).`,
+  );
+}
+
+// 1. Kiểm tra Translator bị chặn
+function isTranslatorBlacklisted(identifier?: string | null): boolean {
+  if (!identifier) return false;
+  return BLACKLISTED_TRANSLATORS.has(normalizeHandle(identifier));
+}
+
+// 2. Kiểm tra chính xác handle hoặc tên tác giả
+function isArtistBlacklisted(identifier?: string | null): boolean {
+  if (!identifier) return false;
+  return BLACKLISTED_ARTISTS.has(normalizeHandle(identifier));
+}
+
+// 3. Kiểm tra văn bản (nội dung tweet / URL) có nhắc tới tác giả bị chặn không
 function containsBlacklistedArtist(text?: string | null): boolean {
-  if (!text) return false;
+  if (!text || BLACKLISTED_ARTISTS.size === 0) return false;
   const lower = text.toLowerCase();
+
   for (const handle of BLACKLISTED_ARTISTS) {
-    if (lower.includes(handle)) {
+    const pattern = new RegExp(
+      `(?:^|[^a-z0-9_])${escapeRegExp(handle)}(?:$|[^a-z0-9_])`,
+      "i",
+    );
+    if (pattern.test(lower)) {
       return true;
     }
   }
@@ -1548,6 +1588,8 @@ async function processTranslatorLatest(
 }
 
 async function runQuickUpdate() {
+  await loadBlacklistFromDB();
+
   console.log("🔍 Environment Check:");
   console.log(
     " - DATABASE_URL:",
@@ -1638,6 +1680,13 @@ async function runQuickUpdate() {
   let totalNewPosts: ScrapedResult[] = [];
 
   for (const target of TARGET_TRANSLATORS) {
+    if (isTranslatorBlacklisted(target.handle)) {
+      console.log(
+        `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
+      );
+      continue;
+    }
+
     const results = await processTranslatorLatest(context, target);
     totalNewPosts = totalNewPosts.concat(results);
 
