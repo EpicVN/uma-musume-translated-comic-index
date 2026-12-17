@@ -51,6 +51,12 @@ const CURRENT_QUARTER_WINDOW = {
   until: UNTIL_DATE,
 };
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function formatError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 // =========================================================================
 // 🌟 KHU VỰC CẤU HÌNH BLACKLIST ĐỘNG TỪ DATABASE (ARTIST & TRANSLATOR)
 // =========================================================================
@@ -71,29 +77,44 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-async function loadBlacklistFromDB(): Promise<void> {
-  BLACKLISTED_ARTISTS.clear();
-  BLACKLISTED_TRANSLATORS.clear();
+async function loadBlacklistFromDB(maxRetries = 3): Promise<void> {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      BLACKLISTED_ARTISTS.clear();
+      BLACKLISTED_TRANSLATORS.clear();
 
-  const records = await prisma.blacklistedAccount.findMany({
-    select: { handle: true, type: true },
-  });
+      const records = await prisma.blacklistedAccount.findMany({
+        select: { handle: true, type: true },
+      });
 
-  for (const item of records) {
-    const clean = normalizeHandle(item.handle);
-    if (!clean) continue;
+      for (const item of records) {
+        const clean = normalizeHandle(item.handle);
+        if (!clean) continue;
 
-    if (item.type === "ARTIST" || item.type === "ALL") {
-      BLACKLISTED_ARTISTS.add(clean);
-    }
-    if (item.type === "TRANSLATOR" || item.type === "ALL") {
-      BLACKLISTED_TRANSLATORS.add(clean);
+        if (item.type === "ARTIST" || item.type === "ALL") {
+          BLACKLISTED_ARTISTS.add(clean);
+        }
+        if (item.type === "TRANSLATOR" || item.type === "ALL") {
+          BLACKLISTED_TRANSLATORS.add(clean);
+        }
+      }
+
+      console.log(
+        `🛡️ Loaded blacklist from DB: ${BLACKLISTED_ARTISTS.size} artist(s), ${BLACKLISTED_TRANSLATORS.size} translator(s).`,
+      );
+      return;
+    } catch (err) {
+      console.error(
+        `⚠️ Failed to load blacklist (attempt ${attempt}/${maxRetries}):`,
+        formatError(err),
+      );
+      if (attempt < maxRetries) {
+        await sleep(3000 * attempt);
+      } else {
+        throw err;
+      }
     }
   }
-
-  console.log(
-    `🛡️ Loaded blacklist from DB: ${BLACKLISTED_ARTISTS.size} artist(s), ${BLACKLISTED_TRANSLATORS.size} translator(s).`,
-  );
 }
 
 // 1. Kiểm tra Translator bị chặn
@@ -168,13 +189,26 @@ const EXCLUDED_LANG_KEYWORDS = [
   "arknights",
 ];
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function safeAutoTagPost(
+  prismaClient: PrismaClient,
+  postId: string,
+  text: string,
+): Promise<void> {
+  try {
+    await autoTagPost(prismaClient, postId, text);
+  } catch (err) {
+    console.warn(
+      `   ⚠️ [AutoTag Warning] Failed to auto-tag post ${postId} (continuing):`,
+      formatError(err),
+    );
+  }
+}
 
 async function handleUnknownOriginalPost(
-  prisma: PrismaClient,
+  prismaClient: PrismaClient,
   transData: ExtendedTweetData,
 ): Promise<string> {
-  const unknownArtist = await prisma.creator.upsert({
+  const unknownArtist = await prismaClient.creator.upsert({
     where: { handle: "@unknown" },
     update: {},
     create: {
@@ -186,7 +220,7 @@ async function handleUnknownOriginalPost(
   });
 
   const placeholderTweetId = `unknown-${transData.tweetId}`;
-  const originalPost = await prisma.originalPost.upsert({
+  const originalPost = await prismaClient.originalPost.upsert({
     where: { tweetId: placeholderTweetId },
     update: {
       content: transData.text || "",
@@ -263,7 +297,7 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
       }
 
       if (index < batches.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await sleep(1000);
       }
     }
   } catch (err) {
@@ -271,16 +305,29 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
   }
 }
 
-async function sendDiscordAlert(errorMessage: string) {
+async function sendDiscordAlert(
+  errorMessage: string,
+  isPartialWarning = false,
+) {
   const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
   if (!webhookUrl) return;
+
+  const header = isPartialWarning
+    ? "⚠️ **CRAWLER PARTIAL WARNING** ⚠️\nCompleted run, but some items failed:"
+    : "🚨 **CRAWLER ALERT** 🚨\nExecution encountered an unexpected failure:";
+
+  // Cắt gọn để không vượt giới hạn 2000 ký tự của Discord Webhook
+  const truncated =
+    errorMessage.length > 1750
+      ? `${errorMessage.slice(0, 1750)}\n... (truncated)`
+      : errorMessage;
 
   try {
     await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        content: `🚨 **CRAWLER ALERT** 🚨\nExecution encountered an unexpected failure:\n\`\`\`${errorMessage}\`\`\``,
+        content: `${header}\n\`\`\`${truncated}\`\`\``,
       }),
     });
   } catch (err) {
@@ -1093,7 +1140,7 @@ async function discoverLatestTweetIds(
       err,
     );
   } finally {
-    await page.close();
+    await page.close().catch(() => {});
   }
 
   return Array.from(discoveredIds);
@@ -1102,6 +1149,7 @@ async function discoverLatestTweetIds(
 async function processTranslatorLatest(
   context: BrowserContext,
   target: TranslatorTarget,
+  errorLog: string[],
 ): Promise<ScrapedResult[]> {
   const cleanHandle = target.handle.replace(/^@/, "");
   const translatorHandleWithAt = `@${cleanHandle}`;
@@ -1140,6 +1188,11 @@ async function processTranslatorLatest(
   const tweetIdList = await discoverLatestTweetIds(context, target);
   console.log(`   👉 Discovered ${tweetIdList.length} tweet IDs in window.`);
 
+  if (tweetIdList.length === 0) {
+    console.log(`   📊 Summary: Saved 0 | Existing/Skipped 0 | Failed 0`);
+    return newScrapedPosts;
+  }
+
   const existingRecords = await prisma.translatedPost.findMany({
     where: {
       tweetId: { in: tweetIdList },
@@ -1154,6 +1207,7 @@ async function processTranslatorLatest(
   );
 
   let skippedCount = 0;
+  let failedCount = 0;
   let hasSyncedTranslatorName = false;
 
   for (let idx = 0; idx < tweetIdList.length; idx++) {
@@ -1167,421 +1221,446 @@ async function processTranslatorLatest(
       continue;
     }
 
-    const transTweetUrl = `https://x.com/${cleanHandle}/status/${tId}`;
+    try {
+      const transTweetUrl = `https://x.com/${cleanHandle}/status/${tId}`;
 
-    let transData: ExtendedTweetData | null = await scrapeTweetMetadata(
-      transTweetUrl,
-      false,
-    );
-
-    if (transData) {
-      if (
-        isExcludedLanguage(transData.text || "") ||
-        transData.lang === "es" ||
-        transData.lang === "id"
-      ) {
-        console.log(
-          `   🚫 [Skip Excluded Lang] ID ${tId}: Blocked keyword/language detected.`,
-        );
-        skippedCount++;
-        continue;
-      }
-
-      if (!matchesTranslationKeywords(transData.text || "", target)) {
-        skippedCount++;
-        continue;
-      }
-    }
-
-    if (!transData || !transData.photos?.length) {
-      console.log(
-        `   🔞 [NSFW Detected] ID ${tId}: Unlocking content via browser...`,
-      );
-      transData = await scrapeNSFWWithBrowser(context, transTweetUrl);
-
-      if (!transData) {
-        skippedCount++;
-        continue;
-      }
-
-      if (
-        isExcludedLanguage(transData.text || "") ||
-        !matchesTranslationKeywords(transData.text || "", target)
-      ) {
-        console.log(`   🚫 [Skip Excluded Lang (Browser)] ID ${tId}`);
-        skippedCount++;
-        continue;
-      }
-    }
-
-    if (!transData.hasMedia || !transData.photos?.length) {
-      continue;
-    }
-
-    // 🌟 CHỐT CHẶN 1: Quét thẳng text của bài dịch (nếu dịch giả ghi Art: @blacklisted)
-    if (transData.text && containsBlacklistedArtist(transData.text)) {
-      console.log(
-        `   ⛔ [Blacklist - Text] ID ${tId}: Mentioned a blacklisted artist in text. Skipping...`,
-      );
-      skippedCount++;
-      continue;
-    }
-
-    const authorHandle = (transData.handle || "")
-      .replace(/^@/, "")
-      .trim()
-      .toLowerCase();
-
-    if (authorHandle && authorHandle !== cleanHandle.toLowerCase()) {
-      console.log(
-        `   ⏭️ [Skip Repost] ID ${tId} is authored by @${authorHandle}, not @${cleanHandle}. Skipping...`,
-      );
-      skippedCount++;
-      continue;
-    }
-
-    const cleanScrapedHandle = (transData.handle || "")
-      .replace(/^@/, "")
-      .toLowerCase();
-    const isTargetHandle = cleanScrapedHandle === cleanHandle.toLowerCase();
-
-    if (
-      !hasSyncedTranslatorName &&
-      isTargetHandle &&
-      transData.name &&
-      transData.name !== "Unknown" &&
-      transData.name !== "Unknown Artist" &&
-      transData.name !== "Unknown Translator"
-    ) {
-      const cleanName = transData.name.trim();
-      if (cleanName && cleanName !== translator.name) {
-        await prisma.creator.update({
-          where: { id: translator.id },
-          data: { name: cleanName },
-        });
-        console.log(
-          `   🔄 Synced new X display name: "${translator.name}" ➔ "${cleanName}"`,
-        );
-        translator.name = cleanName;
-      }
-      hasSyncedTranslatorName = true;
-    }
-
-    transData.text = await expandTcoLinksInText(transData.text || "");
-
-    // --- TÌM LINK BÀI GỐC CỦA ARTIST (ƯU TIÊN PIXIV NẾU CÓ) ---
-    let originalPixivUrl: string | undefined = extractOriginalPixivUrl(
-      transData.text || "",
-    );
-
-    // Nếu text có nhắc tới pixiv.net nhưng link bị cắt cụt (...), mở trình duyệt lấy link gốc
-    if (!originalPixivUrl && /pixiv\.net/i.test(transData.text || "")) {
-      console.log(
-        `   🔍 ID ${tId}: Phát hiện link Pixiv bị rút gọn (...), đang mở trình duyệt lấy full URL...`,
-      );
-      const fullBrowserData = await scrapeNSFWWithBrowser(
-        context,
+      let transData: ExtendedTweetData | null = await scrapeTweetMetadata(
         transTweetUrl,
-      );
-      if (fullBrowserData?.text) {
-        transData.text = await expandTcoLinksInText(fullBrowserData.text);
-        originalPixivUrl = extractOriginalPixivUrl(transData.text);
-      }
-    }
-
-    let originalTweetUrl: string | undefined = transData.quotedTweetUrl;
-
-    // Chỉ tìm link Twitter nếu KHÔNG có link Pixiv và bài dịch KHÔNG ghi nguồn là pixiv.net
-    if (!originalPixivUrl && !/pixiv\.net/i.test(transData.text || "")) {
-      if (!originalTweetUrl) {
-        originalTweetUrl = extractOriginalTweetUrl(
-          transData.text || "",
-          tId,
-          target.handle,
-        );
-      }
-
-      if (!originalTweetUrl) {
-        console.log(
-          `   🔍 [${idx + 1}/${tweetIdList.length}] Original quote not found in text, resolving via Network/DOM...`,
-        );
-        originalTweetUrl = await fetchOriginalTweetUrlWithNetwork(
-          context,
-          transTweetUrl,
-          tId,
-          target.handle,
-        );
-      }
-
-      // 🌟 CHỐT CHẶN: Quét URL bài gốc Twitter (loại trừ trường hợp x.com/i/status/...)
-      if (originalTweetUrl) {
-        const urlHandleMatch = originalTweetUrl.match(
-          /(?:twitter\.com|x\.com)\/([a-zA-Z0-9_]+)\/status/i,
-        );
-        const urlHandle = urlHandleMatch ? urlHandleMatch[1].toLowerCase() : "";
-
-        if (urlHandle && urlHandle !== "i" && isArtistBlacklisted(urlHandle)) {
-          console.log(
-            `   ⛔ [Blacklist - URL] ID ${tId} points to blacklisted artist: @${urlHandle}. Skipping...`,
-          );
-          skippedCount++;
-          continue;
-        }
-      }
-    }
-
-    let originalPostId: string;
-    let fallbackArtistName = "Unknown Artist";
-
-    // ==============================================================
-    // TRƯỜNG HỢP 1: BÀI GỐC LÀ LINK PIXIV
-    // ==============================================================
-    if (originalPixivUrl) {
-      console.log(
-        `   🎨 [Pixiv Source] ID ${tId}: Tìm thấy link gốc Pixiv ➔ ${originalPixivUrl}`,
-      );
-      const pixivData = await scrapePixivMetadata(originalPixivUrl);
-
-      if (pixivData) {
-        // 🌟 Chốt chặn Blacklist tác giả Pixiv (quét cả handle tài khoản và tên hiển thị)
-        if (
-          isArtistBlacklisted(pixivData.artistAccount) ||
-          isArtistBlacklisted(pixivData.artistName)
-        ) {
-          console.log(
-            `   ⛔ [Blacklist - Pixiv] Tác giả Pixiv [${pixivData.artistName} (@${pixivData.artistAccount})] nằm trong blacklist. Bỏ qua...`,
-          );
-          skippedCount++;
-          continue;
-        }
-
-        fallbackArtistName = pixivData.artistName;
-        const artistHandle = `@${pixivData.artistAccount}`;
-
-        // 1. Tạo hoặc cập nhật tác giả Pixiv
-        const artist = await prisma.creator.upsert({
-          where: { handle: artistHandle },
-          update: {
-            role: "ARTIST",
-            name: pixivData.artistName,
-            profileUrl: pixivData.profileUrl,
-          },
-          create: {
-            handle: artistHandle,
-            name: pixivData.artistName,
-            profileUrl: pixivData.profileUrl,
-            role: "ARTIST",
-          },
-        });
-
-        // 2. Lưu bài gốc Pixiv với tiền tố "pixiv-" để tránh đụng độ ID số với Twitter
-        const pixivPostId = `pixiv-${pixivData.illustId}`;
-        const newPixivMedia = pixivData.mediaUrls || [];
-
-        let originalPost = await prisma.originalPost.findUnique({
-          where: { tweetId: pixivPostId },
-        });
-
-        if (!originalPost) {
-          originalPost = await prisma.originalPost.create({
-            data: {
-              tweetId: pixivPostId,
-              tweetUrl: originalPixivUrl,
-              postedAt: new Date(pixivData.postedAt),
-              content: pixivData.title || "",
-              mediaUrls: newPixivMedia,
-              mediaCount: newPixivMedia.length || 1,
-              artistId: artist.id,
-            },
-          });
-        } else if (newPixivMedia.length > originalPost.mediaUrls.length) {
-          originalPost = await prisma.originalPost.update({
-            where: { id: originalPost.id },
-            data: {
-              mediaUrls: newPixivMedia,
-              mediaCount: newPixivMedia.length,
-            },
-          });
-        }
-
-        originalPostId = originalPost.id;
-
-        // 3. Tự động gắn tag nhân vật (kết hợp tiêu đề Pixiv + text bài dịch)
-        const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
-        await autoTagPost(prisma, originalPost.id, combinedText);
-      } else {
-        // Cào Pixiv thất bại -> Kiểm tra lại URL trước khi fallback sang Unknown
-        if (containsBlacklistedArtist(originalPixivUrl)) {
-          console.log(
-            `   ⛔ [Blacklist - Pixiv Fail] Link Pixiv nằm trong blacklist. Bỏ qua...`,
-          );
-          skippedCount++;
-          continue;
-        }
-
-        console.log(
-          `   ⚠️ Không cào được dữ liệu Pixiv, chuyển sang gán Unknown Artist.`,
-        );
-        originalPostId = await handleUnknownOriginalPost(prisma, transData);
-        await autoTagPost(prisma, originalPostId, transData.text || "");
-      }
-    }
-
-    // ==============================================================
-    // TRƯỜNG HỢP 2: BÀI GỐC LÀ LINK TWITTER / X
-    // ==============================================================
-    else if (originalTweetUrl) {
-      let origData: ExtendedTweetData | null = await scrapeTweetMetadata(
-        originalTweetUrl,
         false,
       );
 
-      if (!origData || !origData.photos?.length) {
-        console.log(
-          `   🔞 Scraping original tweet photos via browser (NSFW)...`,
-        );
-        origData = await scrapeNSFWWithBrowser(context, originalTweetUrl);
-      }
-
-      if (origData) {
-        const artistHandle = origData.handle.startsWith("@")
-          ? origData.handle
-          : `@${origData.handle}`;
-
-        const validArtistName =
-          origData.name &&
-          origData.name !== "Unknown" &&
-          origData.name !== "Unknown Artist"
-            ? origData.name.trim()
-            : undefined;
-
-        // 🌟 Chốt chặn Blacklist tác giả Twitter
+      if (transData) {
         if (
-          isArtistBlacklisted(artistHandle) ||
-          isArtistBlacklisted(validArtistName)
+          isExcludedLanguage(transData.text || "") ||
+          transData.lang === "es" ||
+          transData.lang === "id"
         ) {
           console.log(
-            `   ⛔ [Blacklist - Artist] ID ${tId}: Original creator [${validArtistName || ""} (${artistHandle})] is blacklisted. Skipping...`,
+            `   🚫 [Skip Excluded Lang] ID ${tId}: Blocked keyword/language detected.`,
           );
           skippedCount++;
           continue;
         }
 
-        fallbackArtistName = validArtistName || artistHandle;
-
-        const artist = await prisma.creator.upsert({
-          where: { handle: artistHandle },
-          update: {
-            role: "ARTIST",
-            ...(validArtistName ? { name: validArtistName } : {}),
-          },
-          create: {
-            handle: artistHandle,
-            name: validArtistName || artistHandle,
-            profileUrl: `https://x.com/${artistHandle.replace("@", "")}`,
-            role: "ARTIST",
-          },
-        });
-
-        const newOrigPhotos = origData.photos || [];
-
-        let originalPost = await prisma.originalPost.findUnique({
-          where: { tweetId: origData.tweetId },
-        });
-
-        if (!originalPost) {
-          originalPost = await prisma.originalPost.create({
-            data: {
-              tweetId: origData.tweetId,
-              tweetUrl: origData.tweetUrl,
-              postedAt: parseValidDate(origData.postedAt, origData.tweetId),
-              content: origData.text || "",
-              mediaUrls: newOrigPhotos,
-              mediaCount: newOrigPhotos.length || 1,
-              artistId: artist.id,
-            },
-          });
-        } else if (newOrigPhotos.length > originalPost.mediaUrls.length) {
-          originalPost = await prisma.originalPost.update({
-            where: { id: originalPost.id },
-            data: {
-              mediaUrls: newOrigPhotos,
-              mediaCount: newOrigPhotos.length,
-            },
-          });
-        }
-
-        originalPostId = originalPost.id;
-        const combinedText = `${transData.text || ""} ${origData.text || ""}`;
-        await autoTagPost(prisma, originalPost.id, combinedText);
-      } else {
-        if (containsBlacklistedArtist(originalTweetUrl)) {
-          console.log(
-            `   ⛔ [Blacklist - Fallback] Original tweet link matched blacklist on failed scrape. Skipping...`,
-          );
+        if (!matchesTranslationKeywords(transData.text || "", target)) {
           skippedCount++;
           continue;
         }
-
-        originalPostId = await handleUnknownOriginalPost(prisma, transData);
-        await autoTagPost(prisma, originalPostId, transData.text || "");
       }
-    }
 
-    // ==============================================================
-    // TRƯỜNG HỢP 3: KHÔNG TÌM THẤY BẤT KỲ LINK GỐC NÀO
-    // ==============================================================
-    else {
-      console.log(
-        `   ⚠️ [${idx + 1}/${tweetIdList.length}] ID ${tId}: Not a quote tweet and no Pixiv source. Fallback to Unknown Artist.`,
+      if (!transData || !transData.photos?.length) {
+        console.log(
+          `   🔞 [NSFW Detected] ID ${tId}: Unlocking content via browser...`,
+        );
+        transData = await scrapeNSFWWithBrowser(context, transTweetUrl);
+
+        if (!transData) {
+          skippedCount++;
+          continue;
+        }
+
+        if (
+          isExcludedLanguage(transData.text || "") ||
+          !matchesTranslationKeywords(transData.text || "", target)
+        ) {
+          console.log(`   🚫 [Skip Excluded Lang (Browser)] ID ${tId}`);
+          skippedCount++;
+          continue;
+        }
+      }
+
+      if (!transData.hasMedia || !transData.photos?.length) {
+        continue;
+      }
+
+      // 🌟 CHỐT CHẶN 1: Quét thẳng text của bài dịch (nếu dịch giả ghi Art: @blacklisted)
+      if (transData.text && containsBlacklistedArtist(transData.text)) {
+        console.log(
+          `   ⛔ [Blacklist - Text] ID ${tId}: Mentioned a blacklisted artist in text. Skipping...`,
+        );
+        skippedCount++;
+        continue;
+      }
+
+      const authorHandle = (transData.handle || "")
+        .replace(/^@/, "")
+        .trim()
+        .toLowerCase();
+
+      if (authorHandle && authorHandle !== cleanHandle.toLowerCase()) {
+        console.log(
+          `   ⏭️ [Skip Repost] ID ${tId} is authored by @${authorHandle}, not @${cleanHandle}. Skipping...`,
+        );
+        skippedCount++;
+        continue;
+      }
+
+      const cleanScrapedHandle = (transData.handle || "")
+        .replace(/^@/, "")
+        .toLowerCase();
+      const isTargetHandle = cleanScrapedHandle === cleanHandle.toLowerCase();
+
+      if (
+        !hasSyncedTranslatorName &&
+        isTargetHandle &&
+        transData.name &&
+        transData.name !== "Unknown" &&
+        transData.name !== "Unknown Artist" &&
+        transData.name !== "Unknown Translator"
+      ) {
+        const cleanName = transData.name.trim();
+        if (cleanName && cleanName !== translator.name) {
+          try {
+            await prisma.creator.update({
+              where: { id: translator.id },
+              data: { name: cleanName },
+            });
+            console.log(
+              `   🔄 Synced new X display name: "${translator.name}" ➔ "${cleanName}"`,
+            );
+            translator.name = cleanName;
+          } catch (syncErr) {
+            console.warn(
+              `   ⚠️ Failed to sync display name for @${cleanHandle}:`,
+              formatError(syncErr),
+            );
+          }
+        }
+        hasSyncedTranslatorName = true;
+      }
+
+      transData.text = await expandTcoLinksInText(transData.text || "");
+
+      // --- TÌM LINK BÀI GỐC CỦA ARTIST (ƯU TIÊN PIXIV NẾU CÓ) ---
+      let originalPixivUrl: string | undefined = extractOriginalPixivUrl(
+        transData.text || "",
       );
-      originalPostId = await handleUnknownOriginalPost(prisma, transData);
-      await autoTagPost(prisma, originalPostId, transData.text || "");
-    }
 
-    // LƯU BÀI DỊCH BÌNH THƯỜNG VÀO DATABASE
-    await prisma.translatedPost.upsert({
-      where: { tweetId: transData.tweetId },
-      update: {
-        content: transData.text || "",
-        mediaUrls: transData.photos || [],
-        postedAt: parseValidDate(transData.postedAt, transData.tweetId),
-        translatorId: translator.id,
-        originalPostId: originalPostId,
-      },
-      create: {
+      // Nếu text có nhắc tới pixiv.net nhưng link bị cắt cụt (...), mở trình duyệt lấy link gốc
+      if (!originalPixivUrl && /pixiv\.net/i.test(transData.text || "")) {
+        console.log(
+          `   🔍 ID ${tId}: Phát hiện link Pixiv bị rút gọn (...), đang mở trình duyệt lấy full URL...`,
+        );
+        const fullBrowserData = await scrapeNSFWWithBrowser(
+          context,
+          transTweetUrl,
+        );
+        if (fullBrowserData?.text) {
+          transData.text = await expandTcoLinksInText(fullBrowserData.text);
+          originalPixivUrl = extractOriginalPixivUrl(transData.text);
+        }
+      }
+
+      let originalTweetUrl: string | undefined = transData.quotedTweetUrl;
+
+      // Chỉ tìm link Twitter nếu KHÔNG có link Pixiv và bài dịch KHÔNG ghi nguồn là pixiv.net
+      if (!originalPixivUrl && !/pixiv\.net/i.test(transData.text || "")) {
+        if (!originalTweetUrl) {
+          originalTweetUrl = extractOriginalTweetUrl(
+            transData.text || "",
+            tId,
+            target.handle,
+          );
+        }
+
+        if (!originalTweetUrl) {
+          console.log(
+            `   🔍 [${idx + 1}/${tweetIdList.length}] Original quote not found in text, resolving via Network/DOM...`,
+          );
+          originalTweetUrl = await fetchOriginalTweetUrlWithNetwork(
+            context,
+            transTweetUrl,
+            tId,
+            target.handle,
+          );
+        }
+
+        // 🌟 CHỐT CHẶN: Quét URL bài gốc Twitter (loại trừ trường hợp x.com/i/status/...)
+        if (originalTweetUrl) {
+          const urlHandleMatch = originalTweetUrl.match(
+            /(?:twitter\.com|x\.com)\/([a-zA-Z0-9_]+)\/status/i,
+          );
+          const urlHandle = urlHandleMatch
+            ? urlHandleMatch[1].toLowerCase()
+            : "";
+
+          if (
+            urlHandle &&
+            urlHandle !== "i" &&
+            isArtistBlacklisted(urlHandle)
+          ) {
+            console.log(
+              `   ⛔ [Blacklist - URL] ID ${tId} points to blacklisted artist: @${urlHandle}. Skipping...`,
+            );
+            skippedCount++;
+            continue;
+          }
+        }
+      }
+
+      let originalPostId: string;
+      let fallbackArtistName = "Unknown Artist";
+
+      // ==============================================================
+      // TRƯỜNG HỢP 1: BÀI GỐC LÀ LINK PIXIV
+      // ==============================================================
+      if (originalPixivUrl) {
+        console.log(
+          `   🎨 [Pixiv Source] ID ${tId}: Tìm thấy link gốc Pixiv ➔ ${originalPixivUrl}`,
+        );
+        const pixivData = await scrapePixivMetadata(originalPixivUrl);
+
+        if (pixivData) {
+          // 🌟 Chốt chặn Blacklist tác giả Pixiv (quét cả handle tài khoản và tên hiển thị)
+          if (
+            isArtistBlacklisted(pixivData.artistAccount) ||
+            isArtistBlacklisted(pixivData.artistName)
+          ) {
+            console.log(
+              `   ⛔ [Blacklist - Pixiv] Tác giả Pixiv [${pixivData.artistName} (@${pixivData.artistAccount})] nằm trong blacklist. Bỏ qua...`,
+            );
+            skippedCount++;
+            continue;
+          }
+
+          fallbackArtistName = pixivData.artistName;
+          const artistHandle = `@${pixivData.artistAccount}`;
+
+          // 1. Tạo hoặc cập nhật tác giả Pixiv
+          const artist = await prisma.creator.upsert({
+            where: { handle: artistHandle },
+            update: {
+              role: "ARTIST",
+              name: pixivData.artistName,
+              profileUrl: pixivData.profileUrl,
+            },
+            create: {
+              handle: artistHandle,
+              name: pixivData.artistName,
+              profileUrl: pixivData.profileUrl,
+              role: "ARTIST",
+            },
+          });
+
+          // 2. Lưu bài gốc Pixiv với tiền tố "pixiv-" để tránh đụng độ ID số với Twitter
+          const pixivPostId = `pixiv-${pixivData.illustId}`;
+          const newPixivMedia = pixivData.mediaUrls || [];
+
+          let originalPost = await prisma.originalPost.findUnique({
+            where: { tweetId: pixivPostId },
+          });
+
+          if (!originalPost) {
+            originalPost = await prisma.originalPost.create({
+              data: {
+                tweetId: pixivPostId,
+                tweetUrl: originalPixivUrl,
+                postedAt: new Date(pixivData.postedAt),
+                content: pixivData.title || "",
+                mediaUrls: newPixivMedia,
+                mediaCount: newPixivMedia.length || 1,
+                artistId: artist.id,
+              },
+            });
+          } else if (newPixivMedia.length > originalPost.mediaUrls.length) {
+            originalPost = await prisma.originalPost.update({
+              where: { id: originalPost.id },
+              data: {
+                mediaUrls: newPixivMedia,
+                mediaCount: newPixivMedia.length,
+              },
+            });
+          }
+
+          originalPostId = originalPost.id;
+
+          // 3. Tự động gắn tag nhân vật (kết hợp tiêu đề Pixiv + text bài dịch)
+          const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
+          await safeAutoTagPost(prisma, originalPost.id, combinedText);
+        } else {
+          // Cào Pixiv thất bại -> Kiểm tra lại URL trước khi fallback sang Unknown
+          if (containsBlacklistedArtist(originalPixivUrl)) {
+            console.log(
+              `   ⛔ [Blacklist - Pixiv Fail] Link Pixiv nằm trong blacklist. Bỏ qua...`,
+            );
+            skippedCount++;
+            continue;
+          }
+
+          console.log(
+            `   ⚠️ Không cào được dữ liệu Pixiv, chuyển sang gán Unknown Artist.`,
+          );
+          originalPostId = await handleUnknownOriginalPost(prisma, transData);
+          await safeAutoTagPost(prisma, originalPostId, transData.text || "");
+        }
+      }
+
+      // ==============================================================
+      // TRƯỜNG HỢP 2: BÀI GỐC LÀ LINK TWITTER / X
+      // ==============================================================
+      else if (originalTweetUrl) {
+        let origData: ExtendedTweetData | null = await scrapeTweetMetadata(
+          originalTweetUrl,
+          false,
+        );
+
+        if (!origData || !origData.photos?.length) {
+          console.log(
+            `   🔞 Scraping original tweet photos via browser (NSFW)...`,
+          );
+          origData = await scrapeNSFWWithBrowser(context, originalTweetUrl);
+        }
+
+        if (origData) {
+          const artistHandle = origData.handle.startsWith("@")
+            ? origData.handle
+            : `@${origData.handle}`;
+
+          const validArtistName =
+            origData.name &&
+            origData.name !== "Unknown" &&
+            origData.name !== "Unknown Artist"
+              ? origData.name.trim()
+              : undefined;
+
+          // 🌟 Chốt chặn Blacklist tác giả Twitter
+          if (
+            isArtistBlacklisted(artistHandle) ||
+            isArtistBlacklisted(validArtistName)
+          ) {
+            console.log(
+              `   ⛔ [Blacklist - Artist] ID ${tId}: Original creator [${validArtistName || ""} (${artistHandle})] is blacklisted. Skipping...`,
+            );
+            skippedCount++;
+            continue;
+          }
+
+          fallbackArtistName = validArtistName || artistHandle;
+
+          const artist = await prisma.creator.upsert({
+            where: { handle: artistHandle },
+            update: {
+              role: "ARTIST",
+              ...(validArtistName ? { name: validArtistName } : {}),
+            },
+            create: {
+              handle: artistHandle,
+              name: validArtistName || artistHandle,
+              profileUrl: `https://x.com/${artistHandle.replace("@", "")}`,
+              role: "ARTIST",
+            },
+          });
+
+          const newOrigPhotos = origData.photos || [];
+
+          let originalPost = await prisma.originalPost.findUnique({
+            where: { tweetId: origData.tweetId },
+          });
+
+          if (!originalPost) {
+            originalPost = await prisma.originalPost.create({
+              data: {
+                tweetId: origData.tweetId,
+                tweetUrl: origData.tweetUrl,
+                postedAt: parseValidDate(origData.postedAt, origData.tweetId),
+                content: origData.text || "",
+                mediaUrls: newOrigPhotos,
+                mediaCount: newOrigPhotos.length || 1,
+                artistId: artist.id,
+              },
+            });
+          } else if (newOrigPhotos.length > originalPost.mediaUrls.length) {
+            originalPost = await prisma.originalPost.update({
+              where: { id: originalPost.id },
+              data: {
+                mediaUrls: newOrigPhotos,
+                mediaCount: newOrigPhotos.length,
+              },
+            });
+          }
+
+          originalPostId = originalPost.id;
+          const combinedText = `${transData.text || ""} ${origData.text || ""}`;
+          await safeAutoTagPost(prisma, originalPost.id, combinedText);
+        } else {
+          if (containsBlacklistedArtist(originalTweetUrl)) {
+            console.log(
+              `   ⛔ [Blacklist - Fallback] Original tweet link matched blacklist on failed scrape. Skipping...`,
+            );
+            skippedCount++;
+            continue;
+          }
+
+          originalPostId = await handleUnknownOriginalPost(prisma, transData);
+          await safeAutoTagPost(prisma, originalPostId, transData.text || "");
+        }
+      }
+
+      // ==============================================================
+      // TRƯỜNG HỢP 3: KHÔNG TÌM THẤY BẤT KỲ LINK GỐC NÀO
+      // ==============================================================
+      else {
+        console.log(
+          `   ⚠️ [${idx + 1}/${tweetIdList.length}] ID ${tId}: Not a quote tweet and no Pixiv source. Fallback to Unknown Artist.`,
+        );
+        originalPostId = await handleUnknownOriginalPost(prisma, transData);
+        await safeAutoTagPost(prisma, originalPostId, transData.text || "");
+      }
+
+      // LƯU BÀI DỊCH BÌNH THƯỜNG VÀO DATABASE
+      await prisma.translatedPost.upsert({
+        where: { tweetId: transData.tweetId },
+        update: {
+          content: transData.text || "",
+          mediaUrls: transData.photos || [],
+          postedAt: parseValidDate(transData.postedAt, transData.tweetId),
+          translatorId: translator.id,
+          originalPostId: originalPostId,
+        },
+        create: {
+          tweetId: transData.tweetId,
+          tweetUrl: transData.tweetUrl,
+          language: target.language,
+          content: transData.text || "",
+          mediaUrls: transData.photos || [],
+          postedAt: parseValidDate(transData.postedAt, transData.tweetId),
+          translatorId: translator.id,
+          originalPostId: originalPostId,
+        },
+      });
+
+      newScrapedPosts.push({
+        artistName: fallbackArtistName,
+        translatorHandle: cleanHandle,
         tweetId: transData.tweetId,
         tweetUrl: transData.tweetUrl,
-        language: target.language,
-        content: transData.text || "",
-        mediaUrls: transData.photos || [],
-        postedAt: parseValidDate(transData.postedAt, transData.tweetId),
-        translatorId: translator.id,
-        originalPostId: originalPostId,
-      },
-    });
+        imageUrl: transData.photos?.[0],
+      });
 
-    newScrapedPosts.push({
-      artistName: fallbackArtistName,
-      translatorHandle: cleanHandle,
-      tweetId: transData.tweetId,
-      tweetUrl: transData.tweetUrl,
-      imageUrl: transData.photos?.[0],
-    });
+      const isUnknown = fallbackArtistName === "Unknown Artist";
+      const artistDisplay = isUnknown
+        ? "❓ Unknown Artist"
+        : fallbackArtistName;
+      const sourceStatus = isUnknown ? " [No Quote/Fallback]" : "";
 
-    const isUnknown = fallbackArtistName === "Unknown Artist";
-    const artistDisplay = isUnknown ? "❓ Unknown Artist" : fallbackArtistName;
-    const sourceStatus = isUnknown ? " [No Quote/Fallback]" : "";
-
-    console.log(
-      `   ✅ [New] ${artistDisplay} ➔ @${cleanHandle} (${tId}) [${transData.photos?.length || 0} images]${sourceStatus}`,
-    );
+      console.log(
+        `   ✅ [New] ${artistDisplay} ➔ @${cleanHandle} (${tId}) [${transData.photos?.length || 0} images]${sourceStatus}`,
+      );
+    } catch (tweetErr) {
+      failedCount++;
+      const msg = `@${cleanHandle} tweet ${tId}: ${formatError(tweetErr)}`;
+      errorLog.push(msg);
+      console.error(
+        `   ❌ [${idx + 1}/${tweetIdList.length}] Error processing ID ${tId} (skipping to next):`,
+        tweetErr,
+      );
+    }
 
     await sleep(200);
   }
 
   console.log(
-    `   📊 Summary: Saved ${newScrapedPosts.length} | Existing/Skipped ${skippedCount}`,
+    `   📊 Summary: Saved ${newScrapedPosts.length} | Existing/Skipped ${skippedCount} | Failed ${failedCount}`,
   );
 
   return newScrapedPosts;
@@ -1618,95 +1697,117 @@ async function runQuickUpdate() {
     ],
   });
 
-  const context = await browser.newContext({
-    userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    viewport: { width: 1366, height: 768 },
-    locale: "en-US",
-    timezoneId: "Asia/Ho_Chi_Minh",
-  });
-
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, "webdriver", {
-      get: () => undefined,
-    });
-  });
-
-  await context.route("**/*", (route) => {
-    const resourceType = route.request().resourceType();
-    const url = route.request().url();
-
-    if (
-      resourceType === "font" ||
-      url.includes("google-analytics") ||
-      url.includes("analytics") ||
-      url.includes("video.twimg.com") ||
-      url.includes("/video.")
-    ) {
-      return route.abort();
-    }
-    return route.continue();
-  });
-
-  if (process.env.TWITTER_AUTH_TOKEN && process.env.TWITTER_CT0) {
-    const domains = [".x.com", ".twitter.com"];
-    for (const domain of domains) {
-      await context.addCookies([
-        {
-          name: "auth_token",
-          value: process.env.TWITTER_AUTH_TOKEN,
-          domain: domain,
-          path: "/",
-          httpOnly: true,
-          secure: true,
-          sameSite: "None",
-        },
-        {
-          name: "ct0",
-          value: process.env.TWITTER_CT0,
-          domain: domain,
-          path: "/",
-          secure: true,
-          sameSite: "Lax",
-        },
-      ]);
-    }
-  }
-
-  console.log(
-    `🚀 Starting quick update across ${TARGET_TRANSLATORS.length} translators...`,
-  );
-
   let totalNewPosts: ScrapedResult[] = [];
+  const errorLog: string[] = [];
 
-  for (const target of TARGET_TRANSLATORS) {
-    if (isTranslatorBlacklisted(target.handle)) {
-      console.log(
-        `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
-      );
-      continue;
+  try {
+    const context = await browser.newContext({
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      viewport: { width: 1366, height: 768 },
+      locale: "en-US",
+      timezoneId: "Asia/Ho_Chi_Minh",
+    });
+
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "webdriver", {
+        get: () => undefined,
+      });
+    });
+
+    await context.route("**/*", (route) => {
+      const resourceType = route.request().resourceType();
+      const url = route.request().url();
+
+      if (
+        resourceType === "font" ||
+        url.includes("google-analytics") ||
+        url.includes("analytics") ||
+        url.includes("video.twimg.com") ||
+        url.includes("/video.")
+      ) {
+        return route.abort();
+      }
+      return route.continue();
+    });
+
+    if (process.env.TWITTER_AUTH_TOKEN && process.env.TWITTER_CT0) {
+      const domains = [".x.com", ".twitter.com"];
+      for (const domain of domains) {
+        await context.addCookies([
+          {
+            name: "auth_token",
+            value: process.env.TWITTER_AUTH_TOKEN,
+            domain: domain,
+            path: "/",
+            httpOnly: true,
+            secure: true,
+            sameSite: "None",
+          },
+          {
+            name: "ct0",
+            value: process.env.TWITTER_CT0,
+            domain: domain,
+            path: "/",
+            secure: true,
+            sameSite: "Lax",
+          },
+        ]);
+      }
     }
 
-    const results = await processTranslatorLatest(context, target);
-    totalNewPosts = totalNewPosts.concat(results);
+    console.log(
+      `🚀 Starting quick update across ${TARGET_TRANSLATORS.length} translators...`,
+    );
 
-    console.log(`⏳ Cooldown for 3 seconds before next translator...`);
-    await sleep(3000);
+    for (const target of TARGET_TRANSLATORS) {
+      if (isTranslatorBlacklisted(target.handle)) {
+        console.log(
+          `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
+        );
+        continue;
+      }
+
+      try {
+        const results = await processTranslatorLatest(
+          context,
+          target,
+          errorLog,
+        );
+        totalNewPosts = totalNewPosts.concat(results);
+      } catch (translatorErr) {
+        const msg = `Translator @${normalizeHandle(target.handle)} failed: ${formatError(translatorErr)}`;
+        errorLog.push(msg);
+        console.error(`❌ ${msg}`, translatorErr);
+      }
+
+      console.log(`⏳ Cooldown for 3 seconds before next translator...`);
+      await sleep(3000);
+    }
+  } finally {
+    await browser.close().catch(() => {});
   }
-
-  await browser.close();
 
   if (totalNewPosts.length > 0) {
     await sendDiscordNotification(totalNewPosts);
   }
 
-  console.log(`\n🎉 UPDATE COMPLETE! Total new posts: ${totalNewPosts.length}`);
+  if (errorLog.length > 0) {
+    console.warn(
+      `\n⚠️ Completed with ${errorLog.length} non-fatal error(s):\n - ${errorLog.join("\n - ")}`,
+    );
+    await sendDiscordAlert(errorLog.join("\n"), true);
+  }
+
+  console.log(
+    `\n🎉 UPDATE COMPLETE! Total new posts: ${totalNewPosts.length} | Partial errors: ${errorLog.length}`,
+  );
 }
 
 runQuickUpdate()
   .catch(async (err) => {
     console.error("Update failed:", err);
-    await sendDiscordAlert(err instanceof Error ? err.message : String(err));
+    await sendDiscordAlert(formatError(err));
     process.exit(1);
   })
   .finally(async () => await prisma.$disconnect());

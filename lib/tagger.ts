@@ -73,36 +73,56 @@ export async function autoTagPost(
   const matchedChars = matchCharacters(fullText);
   if (matchedChars.length === 0) return;
 
-  await prisma.$transaction(async (tx) => {
-    for (const char of matchedChars) {
-      let tag = await tx.tag.findFirst({
-        where: {
-          OR: [{ slug: char.slug }, { name: char.name }],
-        },
-      });
+  const slugs = matchedChars.map((c) => c.slug);
+  const names = matchedChars.map((c) => c.name);
 
-      if (!tag) {
-        tag = await tx.tag.create({
-          data: {
-            slug: char.slug,
-            name: char.name,
-            jpName: char.jp,
-            category: "CHARACTER",
-          },
-        });
-      }
-
-      await tx.postTag.upsert({
-        where: {
-          postId_tagId: { postId, tagId: tag.id },
-        },
-        update: {},
-        create: {
-          postId,
-          tagId: tag.id,
-          isManual: false,
-        },
-      });
-    }
+  // 1. Lấy toàn bộ tag đã tồn tại trong 1 query duy nhất
+  let existingTags = await prisma.tag.findMany({
+    where: {
+      OR: [{ slug: { in: slugs } }, { name: { in: names } }],
+    },
+    select: { id: true, slug: true, name: true },
   });
+
+  const existingSlugs = new Set(existingTags.map((t) => t.slug));
+  const existingNames = new Set(existingTags.map((t) => t.name));
+
+  // 2. Chỉ tạo mới những tag chưa có (bỏ qua nếu trùng unique)
+  const missingChars = matchedChars.filter(
+    (c) => !existingSlugs.has(c.slug) && !existingNames.has(c.name),
+  );
+
+  if (missingChars.length > 0) {
+    await prisma.tag.createMany({
+      data: missingChars.map((char) => ({
+        slug: char.slug,
+        name: char.name,
+        jpName: char.jp,
+        category: "CHARACTER",
+      })),
+      skipDuplicates: true,
+    });
+
+    // Truy vấn lại danh sách đầy đủ sau khi đã bổ sung tag mới
+    existingTags = await prisma.tag.findMany({
+      where: {
+        OR: [{ slug: { in: slugs } }, { name: { in: names } }],
+      },
+      select: { id: true, slug: true, name: true },
+    });
+  }
+
+  // 3. Gắn toàn bộ tag vào bài viết trong 1 query duy nhất
+  const uniqueTagIds = Array.from(new Set(existingTags.map((t) => t.id)));
+
+  if (uniqueTagIds.length > 0) {
+    await prisma.postTag.createMany({
+      data: uniqueTagIds.map((tagId) => ({
+        postId,
+        tagId,
+        isManual: false,
+      })),
+      skipDuplicates: true,
+    });
+  }
 }
