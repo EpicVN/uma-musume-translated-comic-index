@@ -2,13 +2,8 @@ import { PrismaClient } from "@prisma/client";
 import { scrapeTweetMetadata, TweetData } from "../lib/scraper";
 import { scrapePixivMetadata } from "../lib/scraper-pixiv";
 import { autoTagPost } from "../lib/tagger";
-import { BrowserContext, Page, Response } from "playwright";
+import { chromium, Browser, BrowserContext, Page, Response } from "playwright";
 import * as dotenv from "dotenv";
-
-import { chromium } from "playwright-extra";
-import stealthPlugin from "puppeteer-extra-plugin-stealth";
-
-chromium.use(stealthPlugin());
 
 import translatorsData from "../config/translators.json";
 
@@ -45,6 +40,7 @@ const UNTIL_DATE = tomorrow.toISOString().split("T")[0];
 
 const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
 const SINCE_DATE = threeDaysAgo.toISOString().split("T")[0];
+const SINCE_CUTOFF_MS = new Date(`${SINCE_DATE}T00:00:00Z`).getTime();
 
 const CURRENT_QUARTER_WINDOW = {
   since: SINCE_DATE,
@@ -316,7 +312,6 @@ async function sendDiscordAlert(
     ? "⚠️ **CRAWLER PARTIAL WARNING** ⚠️\nCompleted run, but some items failed:"
     : "🚨 **CRAWLER ALERT** 🚨\nExecution encountered an unexpected failure:";
 
-  // Cắt gọn để không vượt giới hạn 2000 ký tự của Discord Webhook
   const truncated =
     errorMessage.length > 1750
       ? `${errorMessage.slice(0, 1750)}\n... (truncated)`
@@ -420,7 +415,6 @@ async function expandTcoLinksInText(text: string): Promise<string> {
       if (res.url && !res.url.includes("t.co/")) {
         updatedText += ` ${res.url}`;
       } else {
-        // Trường hợp t.co trả về 200 OK kèm HTML/JS redirect
         const html = await res.text();
         const urlMatch =
           html.match(/URL=(https?:\/\/[^"'\s>]+)/i) ||
@@ -456,6 +450,47 @@ const findQuotedRecursive = (obj: unknown): Record<string, unknown> | null => {
   }
   return null;
 };
+
+async function checkSessionAndClickRetry(
+  page: Page,
+  contextLabel: string,
+): Promise<boolean> {
+  const actualUrl = page.url();
+  if (
+    actualUrl.includes("/i/flow/login") ||
+    actualUrl.includes("/login") ||
+    actualUrl.includes("/account/access")
+  ) {
+    console.error(
+      `   ❌ [${contextLabel}] Session invalid or challenged (redirected to ${actualUrl}). Check TWITTER_AUTH_TOKEN / TWITTER_CT0!`,
+    );
+    return false;
+  }
+
+  const retryBtn = page
+    .locator('button:has-text("Retry"), div[role="button"]:has-text("Retry")')
+    .first();
+
+  if (await retryBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+    console.log(`   🔄 [${contextLabel}] Detected "Retry" button, clicking...`);
+    await retryBtn.click().catch(() => {});
+    await sleep(3000);
+  }
+
+  return true;
+}
+
+function attachGraphQLErrorLogger(page: Page, contextLabel: string): void {
+  page.on("response", (res) => {
+    const u = res.url();
+    if (!u.includes("/graphql/")) return;
+    const status = res.status();
+    if (status !== 200) {
+      const op = u.split("/graphql/")[1]?.split("?")[0] || "unknown";
+      console.warn(`   ⚠️ [${contextLabel}] GraphQL ${op} -> HTTP ${status}`);
+    }
+  });
+}
 
 async function clickAllNSFWBypassButtons(page: Page): Promise<void> {
   const nsfwSelectors = [
@@ -688,6 +723,7 @@ interface TwitterLegacyTweet {
 
 interface TwitterUserResult {
   core?: {
+    name?: string;
     screen_name?: string;
   };
   legacy?: {
@@ -729,7 +765,6 @@ async function scrapeNSFWWithBrowser(
 
   const page = await context.newPage();
 
-  // Dùng container object để TypeScript không thu hẹp kiểu về `never`
   const captured = {
     graphqlTweetData: null as Partial<ExtendedTweetData> | null,
   };
@@ -745,7 +780,6 @@ async function scrapeNSFWWithBrowser(
       ) {
         const json: unknown = await response.json();
 
-        // Đệ quy kiểu an toàn tìm đúng tweet có rest_id trùng khớp
         const findTweet = (obj: unknown): TwitterTargetTweet | null => {
           if (!obj || typeof obj !== "object") return null;
           const record = obj as Record<string, unknown>;
@@ -798,13 +832,17 @@ async function scrapeNSFWWithBrowser(
             }
           }
 
+          // 3. Lấy đủ cả userLegacy lẫn userResult.core (tránh gán cứng "@unknown")
+          const resolvedHandle =
+            userLegacy.screen_name || userResult.core?.screen_name;
+          const resolvedName =
+            userLegacy.name || userResult.core?.name || resolvedHandle;
+
           captured.graphqlTweetData = {
             tweetId,
             tweetUrl: `https://x.com/i/status/${tweetId}`,
-            name: userLegacy.name || userResult.core?.screen_name || "Unknown",
-            handle: userLegacy.screen_name
-              ? `@${userLegacy.screen_name}`
-              : "@unknown",
+            name: resolvedName || undefined,
+            handle: resolvedHandle ? `@${resolvedHandle}` : undefined,
             postedAt: legacy.created_at,
             text: fullText,
             photos,
@@ -829,7 +867,6 @@ async function scrapeNSFWWithBrowser(
       .waitForSelector('article[data-testid="tweet"]', { timeout: 8000 })
       .catch(() => {});
 
-    // Vượt qua cảnh báo NSFW / Sensitive content
     for (let attempt = 0; attempt < 3; attempt++) {
       await clickAllNSFWBypassButtons(page);
       await page.mouse.wheel(0, 300);
@@ -843,7 +880,7 @@ async function scrapeNSFWWithBrowser(
 
     await page.waitForTimeout(600);
 
-    // 🌟 Quét DOM: Khóa chặt vào article của tweetId này (loại trừ hoàn toàn Discover more và reply khác)
+    // 🌟 Quét DOM: Khóa chặt vào article của tweetId này
     const domData = await page.evaluate((id: string) => {
       const allArticles = Array.from(
         document.querySelectorAll('article[data-testid="tweet"]'),
@@ -954,14 +991,21 @@ async function scrapeNSFWWithBrowser(
       };
     }, tweetId);
 
-    // 🌟 ƯU TIÊN 1: Dữ liệu bóc tách từ GraphQL
     const gqlData = captured.graphqlTweetData;
+    const cleanGqlHandle =
+      gqlData?.handle && gqlData.handle !== "@unknown"
+        ? gqlData.handle
+        : undefined;
+    const cleanGqlName =
+      gqlData?.name && gqlData.name !== "Unknown" ? gqlData.name : undefined;
+
+    // 🌟 ƯU TIÊN 1: Dữ liệu bóc tách từ GraphQL (chỉ lấy handle/name hợp lệ)
     if (gqlData && (gqlData.photos?.length || 0) > 0) {
       return {
         tweetId: gqlData.tweetId || tweetId,
         tweetUrl: gqlData.tweetUrl || tweetUrl,
-        name: gqlData.name || domData?.name || "Unknown",
-        handle: gqlData.handle || domData?.handle || "@unknown",
+        name: cleanGqlName || domData?.name || "Unknown",
+        handle: cleanGqlHandle || domData?.handle || "@unknown",
         postedAt:
           gqlData.postedAt || domData?.postedAt || new Date().toISOString(),
         text: gqlData.text || domData?.text || "",
@@ -989,13 +1033,21 @@ async function scrapeNSFWWithBrowser(
     }
 
     if (domData) {
+      const gqlText = gqlData?.text || "";
       return {
         tweetId: domData.tweetId,
         tweetUrl: domData.tweetUrl,
-        name: domData.name,
-        handle: domData.handle,
-        postedAt: domData.postedAt,
-        text: domData.text,
+        name:
+          domData.name && domData.name !== "Unknown"
+            ? domData.name
+            : cleanGqlName || "Unknown",
+        handle:
+          domData.handle && domData.handle !== "@unknown"
+            ? domData.handle
+            : cleanGqlHandle || "@unknown",
+        postedAt:
+          domData.postedAt || gqlData?.postedAt || new Date().toISOString(),
+        text: gqlText.length > domData.text.length ? gqlText : domData.text,
         hasMedia: domData.hasMedia,
         photos: domData.photos,
       };
@@ -1014,6 +1066,181 @@ async function scrapeNSFWWithBrowser(
   }
 }
 
+// =========================================================================
+// 🌟 FALLBACK: QUÉT THẲNG TRANG PROFILE KHI X SEARCH TRẢ VỀ 0 BÀI
+// =========================================================================
+async function discoverProfileTweetIds(
+  context: BrowserContext,
+  target: TranslatorTarget,
+): Promise<string[]> {
+  const page = await context.newPage();
+  const discoveredIds = new Set<string>();
+  const seenProfileIds = new Set<string>();
+  const cleanHandle = target.handle.replace(/^@/, "");
+  const profileUrl = `https://x.com/${cleanHandle}`;
+
+  console.log(`   👤 [@${cleanHandle}] Fallback profile URL: ${profileUrl}`);
+  attachGraphQLErrorLogger(page, `@${cleanHandle} profile`);
+
+  try {
+    await page.goto(profileUrl, {
+      waitUntil: "domcontentloaded",
+      timeout: 35000,
+    });
+
+    await sleep(3000);
+
+    const sessionOk = await checkSessionAndClickRetry(
+      page,
+      `@${cleanHandle} profile`,
+    );
+    if (!sessionOk) return [];
+
+    // Vượt cổng cảnh báo profile nhạy cảm (nếu có)
+    const profileGateSelectors = [
+      'button:has-text("Yes, view profile")',
+      'div[role="button"]:has-text("Yes, view profile")',
+      '[data-testid="empty_state_button_text"]',
+    ];
+    for (const sel of profileGateSelectors) {
+      const btn = page.locator(sel).first();
+      if (await btn.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await btn.click({ force: true }).catch(() => {});
+        await sleep(2000);
+      }
+    }
+
+    const tweetFound = await page
+      .waitForSelector('article[data-testid="tweet"]', { timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+
+    if (!tweetFound) {
+      console.log(
+        `   ⚠️ [@${cleanHandle}] No tweets rendered on profile fallback.`,
+      );
+      return [];
+    }
+
+    let emptyScrollCount = 0;
+    let olderNonPinnedCount = 0;
+
+    for (let scroll = 1; scroll <= 8; scroll++) {
+      const tweetsOnPage = await page.evaluate((targetHandle) => {
+        const articles = Array.from(
+          document.querySelectorAll('article[data-testid="tweet"]'),
+        );
+        const results: {
+          id: string;
+          datetime?: string;
+          text: string;
+          isPinned: boolean;
+          hasShowMore: boolean;
+        }[] = [];
+
+        articles.forEach((art) => {
+          const socialContextText = (
+            art.querySelector('[data-testid="socialContext"]')?.textContent ||
+            ""
+          ).toLowerCase();
+
+          if (
+            socialContextText.includes("repost") ||
+            socialContextText.includes("retweet") ||
+            socialContextText.includes("đăng lại")
+          ) {
+            return;
+          }
+
+          const isPinned =
+            socialContextText.includes("pinned") ||
+            socialContextText.includes("đã ghim");
+
+          const timeEl = art.querySelector("time");
+          const link =
+            timeEl?.closest('a[href*="/status/"]') ||
+            art.querySelector('a[href*="/status/"]');
+          const textEl = art.querySelector('[data-testid="tweetText"]');
+          const hasShowMore = Boolean(
+            art.querySelector('[data-testid="tweet-text-show-more-link"]'),
+          );
+
+          if (link) {
+            const href = link.getAttribute("href") || "";
+            const match = href.match(
+              new RegExp(`^\\/${targetHandle}\\/status\\/(\\d+)`, "i"),
+            );
+
+            if (match) {
+              results.push({
+                id: match[1],
+                datetime: timeEl?.getAttribute("datetime") || undefined,
+                text: textEl?.textContent || "",
+                isPinned,
+                hasShowMore,
+              });
+            }
+          }
+        });
+        return results;
+      }, cleanHandle);
+
+      const prevSeenSize = seenProfileIds.size;
+
+      for (const item of tweetsOnPage) {
+        if (seenProfileIds.has(item.id)) continue;
+        seenProfileIds.add(item.id);
+
+        const tweetTimeMs = parseValidDate(item.datetime, item.id).getTime();
+        if (tweetTimeMs < SINCE_CUTOFF_MS) {
+          if (!item.isPinned) {
+            olderNonPinnedCount++;
+          }
+          continue;
+        }
+
+        const textLower = item.text.toLowerCase();
+        const matchesKeyword =
+          item.hasShowMore ||
+          !target.requireKeywordMatch ||
+          target.keywords.length === 0 ||
+          target.keywords.some((kw) => textLower.includes(kw.toLowerCase()));
+
+        if (matchesKeyword) {
+          discoveredIds.add(item.id);
+        }
+      }
+
+      if (olderNonPinnedCount >= 3) {
+        break;
+      }
+
+      if (seenProfileIds.size === prevSeenSize) {
+        emptyScrollCount++;
+        if (emptyScrollCount >= 3) break;
+      } else {
+        emptyScrollCount = 0;
+      }
+
+      await page.mouse.wheel(0, 1800);
+      await sleep(1800);
+    }
+
+    console.log(
+      `   👤 [@${cleanHandle}] Profile fallback found ${discoveredIds.size} tweet(s) since ${SINCE_DATE}.`,
+    );
+  } catch (err) {
+    console.error(
+      `   ⚠️ Failed loading profile fallback for @${cleanHandle}:`,
+      err,
+    );
+  } finally {
+    await page.close().catch(() => {});
+  }
+
+  return Array.from(discoveredIds);
+}
+
 async function discoverLatestTweetIds(
   context: BrowserContext,
   target: TranslatorTarget,
@@ -1021,6 +1248,7 @@ async function discoverLatestTweetIds(
   const page = await context.newPage();
   const discoveredIds = new Set<string>();
   const cleanHandle = target.handle.replace(/^@/, "");
+  let sessionInvalid = false;
 
   let keywordQuery = "";
   if (
@@ -1040,7 +1268,7 @@ async function discoverLatestTweetIds(
   console.log(
     `\n📅 [@${cleanHandle}] Timeline search window: [${CURRENT_QUARTER_WINDOW.since} -> ${CURRENT_QUARTER_WINDOW.until}]`,
   );
-  console.log(`   🌐 Search Query URL: ${searchUrl}`);
+  attachGraphQLErrorLogger(page, `@${cleanHandle} search`);
 
   try {
     await page.goto(searchUrl, {
@@ -1050,89 +1278,106 @@ async function discoverLatestTweetIds(
 
     await sleep(3000);
 
-    const actualUrl = page.url();
-    const actualTitle = await page.title();
-    console.log(`   📍 Destination URL: ${actualUrl}`);
-    console.log(`   📑 Page Title: "${actualTitle}"`);
+    const sessionOk = await checkSessionAndClickRetry(
+      page,
+      `@${cleanHandle} search`,
+    );
+    if (!sessionOk) {
+      sessionInvalid = true;
+      return [];
+    }
 
     const tweetFound = await page
-      .waitForSelector('article[data-testid="tweet"]', { timeout: 10000 })
+      .waitForSelector('article[data-testid="tweet"]', { timeout: 15000 })
       .then(() => true)
       .catch(() => false);
 
     if (!tweetFound) {
       console.log(
-        `   ⚠️ No tweets found in the specified timeline search window for @${cleanHandle}`,
+        `   ⚠️ No tweets found in search window for @${cleanHandle}.`,
       );
-      return [];
-    }
+    } else {
+      let emptyScrollCount = 0;
 
-    let emptyScrollCount = 0;
-
-    for (let scroll = 1; scroll <= 10; scroll++) {
-      const tweetsOnPage = await page.evaluate((targetHandle) => {
-        const articles = Array.from(
-          document.querySelectorAll('article[data-testid="tweet"]'),
-        );
-        const results: { id: string; datetime?: string; text: string }[] = [];
-
-        articles.forEach((art) => {
-          const socialContext = art.querySelector(
-            '[data-testid="socialContext"]',
+      for (let scroll = 1; scroll <= 10; scroll++) {
+        const tweetsOnPage = await page.evaluate((targetHandle) => {
+          const articles = Array.from(
+            document.querySelectorAll('article[data-testid="tweet"]'),
           );
-          if (
-            socialContext &&
-            socialContext.textContent?.toLowerCase().includes("repost")
-          ) {
-            return;
-          }
+          const results: {
+            id: string;
+            datetime?: string;
+            text: string;
+            hasShowMore: boolean;
+          }[] = [];
 
-          const link = art.querySelector('a[href*="/status/"]');
-          const timeEl = art.querySelector("time");
-          const textEl = art.querySelector('[data-testid="tweetText"]');
+          articles.forEach((art) => {
+            const socialContextText = (
+              art.querySelector('[data-testid="socialContext"]')?.textContent ||
+              ""
+            ).toLowerCase();
+            if (
+              socialContextText.includes("repost") ||
+              socialContextText.includes("retweet") ||
+              socialContextText.includes("đăng lại")
+            ) {
+              return;
+            }
 
-          if (link) {
-            const href = link.getAttribute("href") || "";
-            const match = href.match(
-              new RegExp(`^\\/${targetHandle}\\/status\\/(\\d+)`, "i"),
+            const timeEl = art.querySelector("time");
+            const link =
+              timeEl?.closest('a[href*="/status/"]') ||
+              art.querySelector('a[href*="/status/"]');
+            const textEl = art.querySelector('[data-testid="tweetText"]');
+            const hasShowMore = Boolean(
+              art.querySelector('[data-testid="tweet-text-show-more-link"]'),
             );
 
-            if (match) {
-              results.push({
-                id: match[1],
-                datetime: timeEl?.getAttribute("datetime") || undefined,
-                text: textEl?.textContent || "",
-              });
+            if (link) {
+              const href = link.getAttribute("href") || "";
+              const match = href.match(
+                new RegExp(`^\\/${targetHandle}\\/status\\/(\\d+)`, "i"),
+              );
+
+              if (match) {
+                results.push({
+                  id: match[1],
+                  datetime: timeEl?.getAttribute("datetime") || undefined,
+                  text: textEl?.textContent || "",
+                  hasShowMore,
+                });
+              }
             }
+          });
+          return results;
+        }, cleanHandle);
+
+        const prevSize = discoveredIds.size;
+
+        for (const item of tweetsOnPage) {
+          const textLower = item.text.toLowerCase();
+          const matchesKeyword =
+            item.hasShowMore ||
+            !target.requireKeywordMatch ||
+            target.keywords.length === 0 ||
+            target.keywords.some((kw) => textLower.includes(kw.toLowerCase()));
+
+          if (matchesKeyword) {
+            discoveredIds.add(item.id);
           }
-        });
-        return results;
-      }, cleanHandle);
-
-      const prevSize = discoveredIds.size;
-
-      for (const item of tweetsOnPage) {
-        const textLower = item.text.toLowerCase();
-        const matchesKeyword =
-          !target.requireKeywordMatch ||
-          target.keywords.length === 0 ||
-          target.keywords.some((kw) => textLower.includes(kw.toLowerCase()));
-
-        if (matchesKeyword) {
-          discoveredIds.add(item.id);
         }
-      }
 
-      const newlyFound = discoveredIds.size - prevSize;
-      if (newlyFound === 0) {
-        emptyScrollCount++;
-        if (emptyScrollCount >= 3) break;
-      } else {
-        emptyScrollCount = 0;
-      }
+        const newlyFound = discoveredIds.size - prevSize;
+        if (newlyFound === 0) {
+          emptyScrollCount++;
+          if (emptyScrollCount >= 3) break;
+        } else {
+          emptyScrollCount = 0;
+        }
 
-      await page.mouse.wheel(0, 1500);
-      await sleep(1800);
+        await page.mouse.wheel(0, 1500);
+        await sleep(1800);
+      }
     }
   } catch (err) {
     console.error(
@@ -1141,6 +1386,14 @@ async function discoverLatestTweetIds(
     );
   } finally {
     await page.close().catch(() => {});
+  }
+
+  // 🌟 Fallback sang trang profile nếu Search trả về 0 bài và phiên vẫn hợp lệ
+  if (!sessionInvalid && discoveredIds.size === 0) {
+    console.log(
+      `   🔄 [@${cleanHandle}] Search returned 0 tweets. Falling back to direct profile timeline...`,
+    );
+    return discoverProfileTweetIds(context, target);
   }
 
   return Array.from(discoveredIds);
@@ -1287,7 +1540,11 @@ async function processTranslatorLatest(
         .trim()
         .toLowerCase();
 
-      if (authorHandle && authorHandle !== cleanHandle.toLowerCase()) {
+      if (
+        authorHandle &&
+        authorHandle !== "unknown" &&
+        authorHandle !== cleanHandle.toLowerCase()
+      ) {
         console.log(
           `   ⏭️ [Skip Repost] ID ${tId} is authored by @${authorHandle}, not @${cleanHandle}. Skipping...`,
         );
@@ -1295,10 +1552,7 @@ async function processTranslatorLatest(
         continue;
       }
 
-      const cleanScrapedHandle = (transData.handle || "")
-        .replace(/^@/, "")
-        .toLowerCase();
-      const isTargetHandle = cleanScrapedHandle === cleanHandle.toLowerCase();
+      const isTargetHandle = authorHandle === cleanHandle.toLowerCase();
 
       if (
         !hasSyncedTranslatorName &&
@@ -1336,7 +1590,6 @@ async function processTranslatorLatest(
         transData.text || "",
       );
 
-      // Nếu text có nhắc tới pixiv.net nhưng link bị cắt cụt (...), mở trình duyệt lấy link gốc
       if (!originalPixivUrl && /pixiv\.net/i.test(transData.text || "")) {
         console.log(
           `   🔍 ID ${tId}: Phát hiện link Pixiv bị rút gọn (...), đang mở trình duyệt lấy full URL...`,
@@ -1353,7 +1606,6 @@ async function processTranslatorLatest(
 
       let originalTweetUrl: string | undefined = transData.quotedTweetUrl;
 
-      // Chỉ tìm link Twitter nếu KHÔNG có link Pixiv và bài dịch KHÔNG ghi nguồn là pixiv.net
       if (!originalPixivUrl && !/pixiv\.net/i.test(transData.text || "")) {
         if (!originalTweetUrl) {
           originalTweetUrl = extractOriginalTweetUrl(
@@ -1375,7 +1627,6 @@ async function processTranslatorLatest(
           );
         }
 
-        // 🌟 CHỐT CHẶN: Quét URL bài gốc Twitter (loại trừ trường hợp x.com/i/status/...)
         if (originalTweetUrl) {
           const urlHandleMatch = originalTweetUrl.match(
             /(?:twitter\.com|x\.com)\/([a-zA-Z0-9_]+)\/status/i,
@@ -1411,7 +1662,6 @@ async function processTranslatorLatest(
         const pixivData = await scrapePixivMetadata(originalPixivUrl);
 
         if (pixivData) {
-          // 🌟 Chốt chặn Blacklist tác giả Pixiv (quét cả handle tài khoản và tên hiển thị)
           if (
             isArtistBlacklisted(pixivData.artistAccount) ||
             isArtistBlacklisted(pixivData.artistName)
@@ -1426,7 +1676,6 @@ async function processTranslatorLatest(
           fallbackArtistName = pixivData.artistName;
           const artistHandle = `@${pixivData.artistAccount}`;
 
-          // 1. Tạo hoặc cập nhật tác giả Pixiv
           const artist = await prisma.creator.upsert({
             where: { handle: artistHandle },
             update: {
@@ -1442,7 +1691,6 @@ async function processTranslatorLatest(
             },
           });
 
-          // 2. Lưu bài gốc Pixiv với tiền tố "pixiv-" để tránh đụng độ ID số với Twitter
           const pixivPostId = `pixiv-${pixivData.illustId}`;
           const newPixivMedia = pixivData.mediaUrls || [];
 
@@ -1455,7 +1703,7 @@ async function processTranslatorLatest(
               data: {
                 tweetId: pixivPostId,
                 tweetUrl: originalPixivUrl,
-                postedAt: new Date(pixivData.postedAt),
+                postedAt: parseValidDate(pixivData.postedAt),
                 content: pixivData.title || "",
                 mediaUrls: newPixivMedia,
                 mediaCount: newPixivMedia.length || 1,
@@ -1474,11 +1722,9 @@ async function processTranslatorLatest(
 
           originalPostId = originalPost.id;
 
-          // 3. Tự động gắn tag nhân vật (kết hợp tiêu đề Pixiv + text bài dịch)
           const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
           await safeAutoTagPost(prisma, originalPost.id, combinedText);
         } else {
-          // Cào Pixiv thất bại -> Kiểm tra lại URL trước khi fallback sang Unknown
           if (containsBlacklistedArtist(originalPixivUrl)) {
             console.log(
               `   ⛔ [Blacklist - Pixiv Fail] Link Pixiv nằm trong blacklist. Bỏ qua...`,
@@ -1523,7 +1769,6 @@ async function processTranslatorLatest(
               ? origData.name.trim()
               : undefined;
 
-          // 🌟 Chốt chặn Blacklist tác giả Twitter
           if (
             isArtistBlacklisted(artistHandle) ||
             isArtistBlacklisted(validArtistName)
@@ -1607,7 +1852,7 @@ async function processTranslatorLatest(
         await safeAutoTagPost(prisma, originalPostId, transData.text || "");
       }
 
-      // LƯU BÀI DỊCH BÌNH THƯỜNG VÀO DATABASE
+      // LƯU BÀI DỊCH VÀO DATABASE
       await prisma.translatedPost.upsert({
         where: { tweetId: transData.tweetId },
         update: {
@@ -1666,54 +1911,91 @@ async function processTranslatorLatest(
   return newScrapedPosts;
 }
 
+const isHeadless = process.env.HEADLESS !== "false";
+
+async function launchRealBrowser(): Promise<Browser> {
+  const launchArgs = [
+    "--no-sandbox",
+    "--disable-setuid-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-blink-features=AutomationControlled",
+  ];
+
+  for (const channel of ["chrome", "msedge", "chromium"] as const) {
+    try {
+      const browser = await chromium.launch({
+        channel,
+        headless: isHeadless,
+        args: launchArgs,
+      });
+      console.log(`🌐 Launched browser: ${channel} (headless=${isHeadless})`);
+      return browser;
+    } catch {
+      // Thử channel kế tiếp
+    }
+  }
+
+  console.log(`🌐 Launched default bundled Chromium (headless=${isHeadless})`);
+  return chromium.launch({ headless: isHeadless, args: launchArgs });
+}
+
 async function runQuickUpdate() {
   await loadBlacklistFromDB();
+
+  const authToken = process.env.TWITTER_AUTH_TOKEN?.trim();
+  const ct0 = process.env.TWITTER_CT0?.trim();
 
   console.log("🔍 Environment Check:");
   console.log(
     " - DATABASE_URL:",
     process.env.DATABASE_URL ? "Loaded" : "MISSING",
   );
-  console.log(
-    " - TWITTER_AUTH_TOKEN:",
-    process.env.TWITTER_AUTH_TOKEN ? "Loaded" : "MISSING",
-  );
-  console.log(
-    " - TWITTER_CT0:",
-    process.env.TWITTER_CT0 ? "Loaded" : "MISSING",
-  );
+  console.log(" - TWITTER_AUTH_TOKEN:", authToken ? "Loaded" : "MISSING");
+  console.log(" - TWITTER_CT0:", ct0 ? "Loaded" : "MISSING");
   console.log(
     " - DISCORD_WEBHOOK_URL:",
     process.env.DISCORD_WEBHOOK_URL ? "Loaded" : "MISSING",
   );
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-blink-features=AutomationControlled",
-    ],
-  });
+  const cliFilter = process.argv[2]?.replace(/^@/, "").toLowerCase();
+  const targetsToRun = cliFilter
+    ? TARGET_TRANSLATORS.filter((t) => normalizeHandle(t.handle) === cliFilter)
+    : TARGET_TRANSLATORS;
+
+  if (targetsToRun.length === 0) {
+    console.warn(`⚠️ No translator matched CLI filter "@${cliFilter}".`);
+    return;
+  }
+
+  const browser = await launchRealBrowser();
 
   let totalNewPosts: ScrapedResult[] = [];
   const errorLog: string[] = [];
 
   try {
+    let customUserAgent: string | undefined;
+    if (isHeadless) {
+      const probePage = await browser.newPage();
+      const rawUa = await probePage.evaluate(() => navigator.userAgent);
+      await probePage.close();
+      if (rawUa.includes("HeadlessChrome/")) {
+        customUserAgent = rawUa.replace(/HeadlessChrome\//g, "Chrome/");
+      }
+    }
+
     const context = await browser.newContext({
-      userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      ...(customUserAgent ? { userAgent: customUserAgent } : {}),
       viewport: { width: 1366, height: 768 },
       locale: "en-US",
       timezoneId: "Asia/Ho_Chi_Minh",
     });
 
-    await context.addInitScript(() => {
+    await context.addInitScript(`
+      window.__name = (fn) => fn;
       Object.defineProperty(navigator, "webdriver", {
         get: () => undefined,
       });
-    });
+    `);
 
     await context.route("**/*", (route) => {
       const resourceType = route.request().resourceType();
@@ -1722,7 +2004,6 @@ async function runQuickUpdate() {
       if (
         resourceType === "font" ||
         url.includes("google-analytics") ||
-        url.includes("analytics") ||
         url.includes("video.twimg.com") ||
         url.includes("/video.")
       ) {
@@ -1731,14 +2012,14 @@ async function runQuickUpdate() {
       return route.continue();
     });
 
-    if (process.env.TWITTER_AUTH_TOKEN && process.env.TWITTER_CT0) {
+    if (authToken && ct0) {
       const domains = [".x.com", ".twitter.com"];
       for (const domain of domains) {
         await context.addCookies([
           {
             name: "auth_token",
-            value: process.env.TWITTER_AUTH_TOKEN,
-            domain: domain,
+            value: authToken,
+            domain,
             path: "/",
             httpOnly: true,
             secure: true,
@@ -1746,8 +2027,8 @@ async function runQuickUpdate() {
           },
           {
             name: "ct0",
-            value: process.env.TWITTER_CT0,
-            domain: domain,
+            value: ct0,
+            domain,
             path: "/",
             secure: true,
             sameSite: "Lax",
@@ -1757,10 +2038,10 @@ async function runQuickUpdate() {
     }
 
     console.log(
-      `🚀 Starting quick update across ${TARGET_TRANSLATORS.length} translators...`,
+      `🚀 Starting quick update across ${targetsToRun.length} translator(s)...`,
     );
 
-    for (const target of TARGET_TRANSLATORS) {
+    for (const target of targetsToRun) {
       if (isTranslatorBlacklisted(target.handle)) {
         console.log(
           `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
