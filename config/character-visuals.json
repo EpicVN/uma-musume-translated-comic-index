@@ -1,0 +1,1434 @@
+{
+  "special-week": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2e5d34d593f5460caf8045671798d4e4/specialweek_list.png",
+    "colorMain": "#EE6DCB",
+    "colorSub": "#FFDEF9",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 2
+  },
+  "silence-suzuka": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3192b6b2ec81493ca2cdb901f31fabab/silencesuzuka_list.png",
+    "colorMain": "#29BD70",
+    "colorSub": "#FFCE48",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 1
+  },
+  "tokai-teio": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/cadcd418eba148898a2621f878da87ea/tokaiteio_list.png",
+    "colorMain": "#3376D2",
+    "colorSub": "#FF99D0",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 20
+  },
+  "maruzensky": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/caaeb3fdb43a4056943b2849e43402fb/maruzensky_list.png",
+    "colorMain": "#EA504A",
+    "colorSub": "#FFCD00",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 19
+  },
+  "fuji-kiseki": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/ce7748228f1944deab2d263f2f527638/fujikiseki_list.png",
+    "colorMain": "#444745",
+    "colorSub": "#33B839",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 15
+  },
+  "oguri-cap": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/0095545db55e4030b50f0e58604e0520/oguricap_list.png",
+    "colorMain": "#3A7AD2",
+    "colorSub": "#ECE7E7",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 27
+  },
+  "gold-ship": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b6b50669a65f4c3ba0434206532c561d/goldship_list.png",
+    "colorMain": "#DA3C57",
+    "colorSub": "#E9DA36",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 6
+  },
+  "vodka": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/8ac7b341d0d94da092a76dbb568581d6/vodka_list.png",
+    "colorMain": "#D4C200",
+    "colorSub": "#3DD1D7",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 4
+  },
+  "daiwa-scarlet": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/bc82096dd018407690fcbca17a20ae18/daiwascarlet_list.png",
+    "colorMain": "#4F64D8",
+    "colorSub": "#E73472",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 13
+  },
+  "taiki-shuttle": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/02bf653dc681485c958cff8768ca5fd5/taikishuttle_list.png",
+    "colorMain": "#73C032",
+    "colorSub": "#FFAC42",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 23
+  },
+  "grass-wonder": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/aee4caf3e84244a492c21e6e8fe49b6b/grasswonder_list.png",
+    "colorMain": "#3A34AC",
+    "colorSub": "#E3493F",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 18
+  },
+  "hishi-amazon": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/eb835aeb20374658ab98d6fc2b38f538/hishiamazon_list.png",
+    "colorMain": "#2185D0",
+    "colorSub": "#E6453A",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 26
+  },
+  "mejiro-mcqueen": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b54190968d3644ecb42a708d0f6a084c/mejiromcqueen_list.png",
+    "colorMain": "#00B5BE",
+    "colorSub": "#DFC8E7",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 3
+  },
+  "el-condor-pasa": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/d29681f88e0746508ab45ed552f9ae6e/elcondorpasa_list.png",
+    "colorMain": "#DD4E31",
+    "colorSub": "#EFDB28",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 17
+  },
+  "tm-opera-o": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/64289b3630bf46d3aa4a97039b3923f3/tmoperao_list.png",
+    "colorMain": "#F271C4",
+    "colorSub": "#FBE415",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 13
+  },
+  "narita-brian": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/cdf5701489cb4d3da86b76de708418db/naritabrian_list.png",
+    "colorMain": "#75358C",
+    "colorSub": "#D638A3",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 3
+  },
+  "symboli-rudolf": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/ff6ad42816db4b82bb7393c7b987f817/symbolirudolf_list.png",
+    "colorMain": "#1C7763",
+    "colorSub": "#C6314B",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 13
+  },
+  "air-groove": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/479656c2d22a4ca18480c52185335b15/airgroove_list.png",
+    "colorMain": "#0092CB",
+    "colorSub": "#FAE053",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 6
+  },
+  "seiun-sky": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/97e45e2926de43e79c55295a7378c2d4/seiunsky_list.png",
+    "colorMain": "#65D283",
+    "colorSub": "#F4DA40",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 26
+  },
+  "tamamo-cross": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/380fca1269d048abb5a0db0e01cc4ac0/tamamocross_list.png",
+    "colorMain": "#3290D6",
+    "colorSub": "#C6DAE7",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 23
+  },
+  "fine-motion": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/6bd53dfa4a6a49dc8478e225943ee0e3/finemotion_list.png",
+    "colorMain": "#20A95C",
+    "colorSub": "#EE5340",
+    "category": "umamusume",
+    "birthMonth": 1,
+    "birthDay": 27
+  },
+  "biwa-hayahide": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5a779ba26d434e409062c6ac89e7db2d/biwahayahide_list.png",
+    "colorMain": "#B03D81",
+    "colorSub": "#E776B6",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "mayano-top-gun": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/653ba32321a240728d848fe16b8660a9/mayanotopgun_list.png",
+    "colorMain": "#F57D38",
+    "colorSub": "#FFC845",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 24
+  },
+  "manhattan-cafe": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/ca853da2596e4a339222b293579fa889/manhattancafe_list.png",
+    "colorMain": "#494541",
+    "colorSub": "#E8DD4C",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 5
+  },
+  "mihono-bourbon": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/480c33efca85474aa5818d01a4b1e59c/mihonobourbon_list.png",
+    "colorMain": "#EE60A1",
+    "colorSub": "#F0ED41",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 25
+  },
+  "mejiro-ryan": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/48ba7bf78f364f819e141d8e54594a8e/mejiroryan_list.png",
+    "colorMain": "#14BAAE",
+    "colorSub": "#7C4D3A",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 11
+  },
+  "hishi-akebono": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/c6ecf416eb414e24ac53bacd057fd2ad/hishiakebono_list.png",
+    "colorMain": "#208BCD",
+    "colorSub": "#FA6F8B",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 27
+  },
+  "yukino-bijin": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5dcb22f3b1ad45778c9ecb4d44d4213f/yukinobijin_list.png",
+    "colorMain": "#AF7E51",
+    "colorSub": "#C8D8EB",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "rice-shower": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/8c203ea11f8a47d0b58296fdcdadd82b/riceshower_01_list.png",
+    "colorMain": "#384A86",
+    "colorSub": "#CA3E6D",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 5
+  },
+  "ines-fujin": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/aa6edad3e72244a08b0299e5435f35b8/inesfujin_list.png",
+    "colorMain": "#F078C5",
+    "colorSub": "#54AE1B",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 10
+  },
+  "agnes-tachyon": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/0b6e09c2dbdb4cacb16c87571f3b257b/agnestachyon_list.png",
+    "colorMain": "#35B2B6",
+    "colorSub": "#E2E868",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 13
+  },
+  "admire-vega": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/925d48819455476abc12ff3577a35ea9/admirevega_list.png",
+    "colorMain": "#3865A1",
+    "colorSub": "#78D5E1",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 12
+  },
+  "inari-one": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3f76404022de4285b5af8e9bb1a5648f/inarione_list.png",
+    "colorMain": "#AE419E",
+    "colorSub": "#EC86D0",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 7
+  },
+  "winning-ticket": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b3fb7ecb2a2d4529b788ce72cd10e4c6/winningticket_list.png",
+    "colorMain": "#DD3D5B",
+    "colorSub": "#EDE233",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 21
+  },
+  "air-shakur": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/774a464f460547fe9a153b535d2b1984/airshakur_list.png",
+    "colorMain": "#2459B4",
+    "colorSub": "#E1E000",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 26
+  },
+  "eishin-flash": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2e87602a093f4e6ab13a3d5215f63038/eishinflash_list.png",
+    "colorMain": "#3D3B3A",
+    "colorSub": "#E33067",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 27
+  },
+  "curren-chan": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/bbd93a3db4c54416bb3f7792689d106b/currenchan_list.png",
+    "colorMain": "#F86669",
+    "colorSub": "#47423E",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 31
+  },
+  "kawakami-princess": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e4e38a1329b94e4391cb1be2455ad120/kawakamiprincess_list.png",
+    "colorMain": "#E146A7",
+    "colorSub": "#00C7B1",
+    "category": "umamusume",
+    "birthMonth": 6,
+    "birthDay": 5
+  },
+  "gold-city": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/096e7b2787ea40c9882f5a797d545d23/goldcity_list.png",
+    "colorMain": "#245099",
+    "colorSub": "#E63C5C",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 16
+  },
+  "sakura-bakushin-o": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/84bea2aa55464ce1814700575202f21a/sakurabakushino_list.png",
+    "colorMain": "#EE6FAB",
+    "colorSub": "#F2D4D7",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 14
+  },
+  "seeking-the-pearl": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/7ae751ce6dfd4cf08b6dc81b6e0526ab/seekingthepearl_list.png",
+    "colorMain": "#B02D40",
+    "colorSub": "#1690D4",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 16
+  },
+  "shinko-windy": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5ebd10d2a828409093747427da23ee19/shinkowindy_list.png",
+    "colorMain": "#63666A",
+    "colorSub": "#6F2678",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 14
+  },
+  "sweep-tosho": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5d243633c0ef415bb48702d0c8531308/sweeptosho_list.png",
+    "colorMain": "#926DDA",
+    "colorSub": "#BC204B",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 9
+  },
+  "super-creek": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3316aa27ddf54fa0bb4af195af3e67de/supercreek_list.png",
+    "colorMain": "#5693DA",
+    "colorSub": "#C8C9C7",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 27
+  },
+  "smart-falcon": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/7ceffc005e594501822ac3d58db4e1e1/smartfalcon_list.png",
+    "colorMain": "#F8587B",
+    "colorSub": "#403A35",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 4
+  },
+  "zenno-rob-roy": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/61ce5a3a4d6b46018c8f68e3f503d9c6/zennorobroy_list.png",
+    "colorMain": "#5F9B26",
+    "colorSub": "#F3EA5D",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 27
+  },
+  "tosen-jordan": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a4ed11cb612f4cc1ad6ea3c167c9ac85/tosenjordan_list.png",
+    "colorMain": "#25B8AE",
+    "colorSub": "#1C57B9",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 4
+  },
+  "nakayama-festa": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5720bd42899f47499c079d5cc2458e50/nakayamafesta_list.png",
+    "colorMain": "#C0453F",
+    "colorSub": "#236192",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 5
+  },
+  "narita-taishin": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/4371cd67a6e04442b7d9e03626aa39da/naritataishin_list.png",
+    "colorMain": "#E575CE",
+    "colorSub": "#F3DD6D",
+    "category": "umamusume",
+    "birthMonth": 6,
+    "birthDay": 10
+  },
+  "nishino-flower": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/acff3a5cc385458383764856832a82c5/nishinoflower_list.png",
+    "colorMain": "#E26ECB",
+    "colorSub": "#F6EB61",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 19
+  },
+  "haru-urara": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/ab34862a2ae0421ca01b42c161761f21/haruurara_list.png",
+    "colorMain": "#FA7395",
+    "colorSub": "#EDE04B",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 27
+  },
+  "bamboo-memory": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/6f5207cad44044c5a5b7ebffda2d80e7/bamboomemory_list.png",
+    "colorMain": "#366965",
+    "colorSub": "#2D2926",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 14
+  },
+  "biko-pegasus": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/778cde50d585476dbb7aa01d9e2ba248/bikopegasus_list.png",
+    "colorMain": "#E7396F",
+    "colorSub": "#D162B8",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 8
+  },
+  "marvelous-sunday": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b3af712d8ccf4c4094de92e2aaffc3c4/marveloussunday_list.png",
+    "colorMain": "#CA46B0",
+    "colorSub": "#B52542",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 31
+  },
+  "matikanefukukitaru": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/77837c8a379c452aa44e55a3b36a07c9/matikanefukukitaru_list.png",
+    "colorMain": "#3D89E9",
+    "colorSub": "#F8A717",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 22
+  },
+  "meisho-doto": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/c45afaaf78dd481c9e918e50e6181134/meishodoto_list.png",
+    "colorMain": "#46449B",
+    "colorSub": "#D64388",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 25
+  },
+  "mejiro-dober": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/35293ceb39e54f9c8ebfb4407dc4eb48/mejirodober_list.png",
+    "colorMain": "#19B49E",
+    "colorSub": "#6F3B42",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 6
+  },
+  "nice-nature": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/edb0ea3aa20248799927528bc8726e08/nicenature_list.png",
+    "colorMain": "#28A959",
+    "colorSub": "#B82720",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 16
+  },
+  "king-halo": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/eb01acda524d4f28b38d4d699fbaa47e/kinghalo_list.png",
+    "colorMain": "#0E9451",
+    "colorSub": "#1C57A5",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 28
+  },
+  "matikanetannhauser": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e7c65191769c49acab4fbbbf43887de1/matikanetannhauser_list.png",
+    "colorMain": "#0f8dce",
+    "colorSub": "#ee5b56",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 7
+  },
+  "ikuno-dictus": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/fc93e52618534b6c88eddf78570851aa/ikunodictus_list.png",
+    "colorMain": "#49b73f",
+    "colorSub": "#c6d1d5",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 16
+  },
+  "mejiro-palmer": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/54e5614a3eac44e6a0e8b4f4a2e3ed4d/mejiropalmer_list.png",
+    "colorMain": "#27c79c",
+    "colorSub": "#865432",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 21
+  },
+  "daitaku-helios": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/decc332003964b6db79967dda717fee6/daitakuhelios_list.png",
+    "colorMain": "#5b64d5",
+    "colorSub": "#fbe247",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 10
+  },
+  "twin-turbo": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/36e7e622a69b45f6b3d00bc0c9b48ab7/twinturbo_list.png",
+    "colorMain": "#1985d2",
+    "colorSub": "#27b784",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 13
+  },
+  "satono-diamond": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/75073e52e88c432f80a4e60333884f77/satonodiamond_list.png",
+    "colorMain": "#94bf01",
+    "colorSub": "#f9eb39",
+    "category": "umamusume",
+    "birthMonth": 1,
+    "birthDay": 30
+  },
+  "kitasan-black": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/94e780747b6c447fa48c99052cd7e2de/kitasanblack_list.png",
+    "colorMain": "#5a6065",
+    "colorSub": "#fc6d31",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "sakura-chiyono-o": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/07f4b9a6a6984b74b0e9f4c06cff07f0/sakurachiyonoo_list.png",
+    "colorMain": "#f9879d",
+    "colorSub": "#f7dde2",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 19
+  },
+  "sirius-symboli": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b5f37d052b064e868b9695b06bc67f41/siriussymboli_list.png",
+    "colorMain": "#248379",
+    "colorSub": "#e3628c",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 26
+  },
+  "mejiro-ardan": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5882fc435fab47278954eb9cd756f7a2/mejiroardan_list.png",
+    "colorMain": "#28baa5",
+    "colorSub": "#bfe4eb",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 28
+  },
+  "yaeno-muteki": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/caa3ad8e1507499ab727e27bd353f59c/yaenomuteki_list.png",
+    "colorMain": "#da483a",
+    "colorSub": "#ffda93",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 11
+  },
+  "tsurumaru-tsuyoshi": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/549338befba74a278b03f1fb9e2d1e50/tsurumarutsuyoshi_list.png",
+    "colorMain": "#8F4DAC",
+    "colorSub": "#F5CD47",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 6
+  },
+  "mejiro-bright": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e97d5a3de746495593b33c225e2902e5/mejirobright_list.png",
+    "colorMain": "#45C5C1",
+    "colorSub": "#9F5F54",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 19
+  },
+  "sakura-laurel": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/37b9b1f564234e3ea98bfeddbe452848/sakuralaurel_list.png",
+    "colorMain": "#f0638a",
+    "colorSub": "#fecdc9",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 8
+  },
+  "narita-top-road": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3f60d51fd01149148b6f7b59997632b2/naritatoproad_list.png",
+    "colorMain": "#ea5bc0",
+    "colorSub": "#8f3d7d",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 4
+  },
+  "yamanin-zephyr": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e62bd533503649a785c537401292f159/yamaninzephyr_list.png",
+    "colorMain": "#5192C1",
+    "colorSub": "#AE4544",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 27
+  },
+  "jungle-pocket": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e3f353e616aa490d988b909e8acb237b/junglepocket_list.png",
+    "colorMain": "#6ac43c",
+    "colorSub": "#e6d734",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 7
+  },
+  "dantsu-flame": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/9367bd41586947ecb0d7d83e9a16e431/dantsuflame_list.png",
+    "colorMain": "#e97d97",
+    "colorSub": "#119d76",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 19
+  },
+  "durandal": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/54adb7d4190642e4a9d29b6e8da8ddf8/durandal_list.png",
+    "colorMain": "#efa605",
+    "colorSub": "#d22630",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 25
+  },
+  "aston-machan": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/0ca3971ec9fd4a998cef1328f23ba730/astonmachan_list.png",
+    "colorMain": "#CF4436",
+    "colorSub": "#E1DCCB",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 5
+  },
+  "satono-crown": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/749b7b5716904f79bb16749de4bdaff6/satonocrown_list.png",
+    "colorMain": "#21713A",
+    "colorSub": "#F3F19D",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "cheval-grand": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5cf740ed13c64829a4f7b73487d180ff/chevalgrand_list.png",
+    "colorMain": "#64C3C1",
+    "colorSub": "#1E3872",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 14
+  },
+  "verxina": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/427bf6bd17d844b383e332e2db60e782/verxina_list.png",
+    "colorMain": "#4747cc",
+    "colorSub": "#84c6e7",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 5
+  },
+  "vivlos": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/88bb264a970c4551b5fae492cd0518a1/vivlos_list.png",
+    "colorMain": "#404fb1",
+    "colorSub": "#84d4e3",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 9
+  },
+  "duramente": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5ba2e3004acd4cdc8d9b0e7f0bf7cbe0/duramente_list.png",
+    "colorMain": "#bf3344",
+    "colorSub": "#4e4e4e",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 22
+  },
+  "orfevre": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/1a5c8514113b4c1dba972e9508e0ed78/orfevre_list.png",
+    "colorMain": "#be4134",
+    "colorSub": "#ecd898",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 14
+  },
+  "gentildonna": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/c3c0c457704a447c9061d1631588f2c8/gentildonna_list.png",
+    "colorMain": "#cf2f2b",
+    "colorSub": "#533c3d",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 20
+  },
+  "almond-eye": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/6009fc8852bf4db3930510850c2bc8e9/almondeye_list.png",
+    "colorMain": "#69a9e9",
+    "colorSub": "#cc3300",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "buena-vista": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/7f12ea9d50b44a4a9e0b8956eb1fd223/buenavista_list.png",
+    "colorMain": "#c0af3b",
+    "colorSub": "#583d3e",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 14
+  },
+  "dream-journey": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/7ec1f7674eb34eafb8bc4cec6e8ab343/dreamjourney_list.png",
+    "colorMain": "#332d1f",
+    "colorSub": "#e6e08a",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 24
+  },
+  "calstone-light-o": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/f1702e191d4045e3854dca9f074228fe/calstonelighto_list.png",
+    "colorMain": "#131b4c",
+    "colorSub": "#f7eb49",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 3
+  },
+  "cesario": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/93c31193c3314ba9b7bb92598bcba30b/cesario_list.png",
+    "colorMain": "#948eab",
+    "colorSub": "#0a3874",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 31
+  },
+  "daring-tact": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/9cbf0e8af9fc4d95a274b03319834a3e/daringtact_list_2.png",
+    "colorMain": "#79c6db",
+    "colorSub": "#6c5953",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 15
+  },
+  "still-in-love": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/ce53c7d0280049c3b9f474955ef9e51b/stillinlove_list.png",
+    "colorMain": "#d83a43",
+    "colorSub": "#6fbbf1",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 2
+  },
+  "rhein-kraft": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/cfd166d87db64907b4ffd176f50af1cd/rheinkraft_list.png",
+    "colorMain": "#f15b75",
+    "colorSub": "#2c9679",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 4
+  },
+  "daring-heart": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/837386c50db047d9b723a27440b35e58/daringheart_list.png",
+    "colorMain": "#d0ba00",
+    "colorSub": "#38312b",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 9
+  },
+  "air-messiah": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/9b3c204c205f4e76ae1c31f3db2e9646/airmessiah_list.png",
+    "colorMain": "#2c2f9d",
+    "colorSub": "#fffd8c",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 4
+  },
+  "copano-rickey": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2072a3ff37c343e9a0669eee3894b6fa/copanorickey_list.png",
+    "colorMain": "#eeb42a",
+    "colorSub": "#d93c49",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 24
+  },
+  "hokko-tarumae": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/f53900276c384a5884e81476465bcbe0/hokkotarumae_list.png",
+    "colorMain": "#d94149",
+    "colorSub": "#cddee0",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 26
+  },
+  "wonder-acute": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/0035d494d1d447a5b09f103ae0983b80/wonderacute_list.png",
+    "colorMain": "#d85081",
+    "colorSub": "#d8d2d9",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 14
+  },
+  "espoir-city": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/6c6e4c6387bc40fd9a3f63e2b414f62a/espoircity_list.png",
+    "colorMain": "#d93842",
+    "colorSub": "#293aab",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 22
+  },
+  "transcend": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a3bed0aee9c04959a8086d09c8409b66/transcend_list.png",
+    "colorMain": "#13a9b0",
+    "colorSub": "#f8475f",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 9
+  },
+  "furioso": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3de9f0dba51749d1828aee4adaf39549/furioso_list.png",
+    "colorMain": "#3f54bf",
+    "colorSub": "#dd3543",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 1
+  },
+  "symboli-kris-s": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/cf2cb0069c144ff4ace3ba7f0c04b120/symbolikriss_list.png",
+    "colorMain": "#12762f",
+    "colorSub": "#292d45",
+    "category": "umamusume",
+    "birthMonth": 1,
+    "birthDay": 21
+  },
+  "tanino-gimlet": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/38ba273b41354eb2871ca785740107e5/taninogimlet_list.png",
+    "colorMain": "#dab610",
+    "colorSub": "#173061",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 4
+  },
+  "tap-dance-city": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/15937c6439c2407c845b8fe8bc9e1819/tapdancecity_list.png",
+    "colorMain": "#d44853",
+    "colorSub": "#4840ad",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 16
+  },
+  "neo-universe": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/10f27dc4dfd0425d9dab1b46d6d50690/neouniverse_list.png",
+    "colorMain": "#5abae6",
+    "colorSub": "#f8db55",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 21
+  },
+  "hishi-miracle": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/13f8dd98962c42d6b33644fe5f59595d/hishimiracle_list.png",
+    "colorMain": "#4a71b2",
+    "colorSub": "#bdd1e9",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 31
+  },
+  "ks-miracle": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2b2b6f02405e43f1a65592a370401109/k-s-miracle_list.png",
+    "colorMain": "#85aae1",
+    "colorSub": "#ebd64a",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 16
+  },
+  "katsuragi-ace": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/28479a70523e471cb84ac10b4b1ff114/katsuragiace_list.png",
+    "colorMain": "#7db0e0",
+    "colorSub": "#f77696",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 24
+  },
+  "mejiro-ramonu": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5d6e67035f7f4fcca64d9ed93b0ee241/mejiroramonu_list.png",
+    "colorMain": "#4bb6af",
+    "colorSub": "#3c5161",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 9
+  },
+  "sounds-of-earth": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b17330e872874656976f15d93b424a76/soundsofearth_list.png",
+    "colorMain": "#ca4640",
+    "colorSub": "#305991",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 12
+  },
+  "royce-and-royce": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/81d3c0e88c144e8f9fa328f581ade44f/royceandroyce_list.png",
+    "colorMain": "#e69a22",
+    "colorSub": "#cc382e",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "no-reason": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/4d848a9d09eb4d4996321debd8c22c8c/noreason_list.png",
+    "colorMain": "#cb243e",
+    "colorSub": "#9ad2f5",
+    "category": "umamusume",
+    "birthMonth": 6,
+    "birthDay": 4
+  },
+  "samson-big": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/37677b8ce6fd4196b32cea1f7efcd254/samsonbig_list.png",
+    "colorMain": "#3dc3c2",
+    "colorSub": "#f0688e",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 14
+  },
+  "north-flight": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/950f5f8d81df4d9b97a9cc2361b632be/northflight_list.png",
+    "colorMain": "#ca3b61",
+    "colorSub": "#32b5d6",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 12
+  },
+  "blast-onepiece": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/15d555352d574b44b0106fc70fb0892f/blastonepiece_list.png",
+    "colorMain": "#009CBD",
+    "colorSub": "#0CB85F",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 2
+  },
+  "chrono-genesis": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e515893fdf2249a8abe6602ee5ebc95e/chronogenesis_list.png",
+    "colorMain": "#464647",
+    "colorSub": "#50a19f",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 6
+  },
+  "gran-alegria": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/186354558c8c4dec98c37d6e67cc2464/granalegria_list.png",
+    "colorMain": "#53565a",
+    "colorSub": "#ef4d60",
+    "category": "umamusume",
+    "birthMonth": 1,
+    "birthDay": 24
+  },
+  "loves-only-you": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/abbfc5bb547f4d03a886e10f1072d603/lovesonlyyou_list.png",
+    "colorMain": "#424840",
+    "colorSub": "#268745",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 26
+  },
+  "lucky-lilac": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/781af99cf1d84e63bc2026538f0a55a5/luckylilac_list.png",
+    "colorMain": "#454152",
+    "colorSub": "#907594",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 3
+  },
+  "stay-gold": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/1ae64df3a200487b88facc86e7ffd103/staygold_list.png",
+    "colorMain": "#bfb33e",
+    "colorSub": "#49699c",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 24
+  },
+  "hayakawa-tazuna": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/10329e7971be44b99741c89492ef9d06/hayakawatazuna_list.png",
+    "colorMain": "#44A705",
+    "colorSub": "#F3CD00",
+    "category": "staff",
+    "birthMonth": 5,
+    "birthDay": 2
+  },
+  "kiryuuin-aoi": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e23de710d8e14542be1e9b9a1428c8c4/kiryuinaoi_list.png",
+    "colorMain": "#464ed2",
+    "colorSub": "#e48cfa",
+    "category": "staff",
+    "birthMonth": 10,
+    "birthDay": 13
+  },
+  "kashimoto-riko": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a7eb3c955f444b25ab17259f9de1a58a/kashimotoriko_list.png",
+    "colorMain": "#54498c",
+    "colorSub": "#8b9096",
+    "category": "staff",
+    "birthMonth": 7,
+    "birthDay": 1
+  },
+  "light-hello": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5fb25172f3c8483883662c1009695306/lighthello_list.png",
+    "colorMain": "#f482a2",
+    "colorSub": "#92ddcd",
+    "category": "staff",
+    "birthMonth": 3,
+    "birthDay": 25
+  },
+  "mei-tsurugi": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2f76d29b4f0a4ae5b047f3ed9f1016cf/tsurugiryoka_list.png",
+    "colorMain": "#b26fbd",
+    "colorSub": "#ffad93",
+    "category": "staff",
+    "birthMonth": 9,
+    "birthDay": 30
+  },
+  "akikawa-yayoi": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a3d9111af2c04af1881413f252d0a25d/akikawayayoi_list.png",
+    "colorMain": "#FC8056",
+    "colorSub": "#D1BDBA",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "anpizawa-sasabari": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/71783b15668345698f7cc6755b05d0fb/anshinzawasasami_list.png",
+    "colorMain": "#df4945",
+    "colorSub": "#c3cacd",
+    "category": "staff",
+    "birthMonth": 11,
+    "birthDay": 11
+  },
+  "reporter-otoha": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/4e17a943ad134d08ae12a4d67ee85114/otonashietsuko_list.png",
+    "colorMain": "#4575bf",
+    "colorSub": "#986d64",
+    "category": "staff",
+    "birthMonth": 5,
+    "birthDay": 3
+  },
+  "agnes-digital": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/6b560061c3234a36be1640bc6c67e00d/agnesdigital_list.png",
+    "colorMain": "#F37F96",
+    "colorSub": "#F9F189",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 15
+  },
+  "mr-cb": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3488578cbbb04e63988ad45d74795cde/mrcb_list.png",
+    "colorMain": "#6FC346",
+    "colorSub": "#FBE122",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 7
+  },
+  "daiichi-ruby": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/4899801222cd459488b99fb94f716e65/daiichiruby_list.png",
+    "colorMain": "#d2445d",
+    "colorSub": "#6946a9",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 15
+  },
+  "believe": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/142f6ac947e7444bb5235b1e17c8c5b7/believe_list.png",
+    "colorMain": "#4baece",
+    "colorSub": "#c63663",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 26
+  },
+  "fusaichi-pandora": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/be5f9ba589d34592bc05a22e347c7a77/fusaichipandora_list.png",
+    "colorMain": "#fd637f",
+    "colorSub": "#fbd872",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 27
+  },
+  "win-variation": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/c15373cabd854df7ae8c16be37c28db8/winvariation_list.png",
+    "colorMain": "#c1213c",
+    "colorSub": "#bad7f4",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 10
+  },
+  "admire-groove": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/1b6233c9460c45be81a034dd53ffe7b7/admiregroove_list.png",
+    "colorMain": "#344d99",
+    "colorSub": "#5cbac8",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 30
+  },
+  "genuine": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b76b541a06084b4a823081a9204c75b0/genuine_list.png",
+    "colorMain": "#d3b927",
+    "colorSub": "#e17fa5",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 28
+  },
+  "bubble-gum-fellow": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/eb96eb8435944a0abb98c3893afa588a/bubblegumfellow_list.png",
+    "colorMain": "#e5bd00",
+    "colorSub": "#0047bb",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 11
+  },
+  "sakura-chitose-o": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3aa6c2887e5c48348a9ecf646d123dc1/sakurachitoseo_list.png",
+    "colorMain": "#FA83CB",
+    "colorSub": "#D8C8D1",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 11
+  },
+  "fenomeno": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/d2d0f8f360cb46109a7acae5ce630be9/fenomeno_list.png",
+    "colorMain": "#574a74",
+    "colorSub": "#f4db4e",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 20
+  },
+  "curren-bouquetd-or": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/65ff1570a4ef40af9d00918eb94a9e6f/currenbouquetdor_list.png",
+    "colorMain": "#8e8180",
+    "colorSub": "#473d3c",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 23
+  },
+  "red-desire": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/d20a53c8c7be42d79bcb938abcff5e19/reddesire_list.png",
+    "colorMain": "#cb3a43",
+    "colorSub": "#802f2d",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 19
+  },
+  "kiseki": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/7134544fbb3d4cc38936414e1dadd3f7/kiseki_list.png",
+    "colorMain": "#2c9c46",
+    "colorSub": "#c8dbe9",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 13
+  },
+  "forever-young": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/09175cc749d347109289ca5a8b4da2c0/foreveryoung_list.png",
+    "colorMain": "#822b4a",
+    "colorSub": "#d8ced2",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 24
+  },
+  "marche-lorraine": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a34bb4e4616249eab5e8a21bd7c4eca4/marchelorraine_list.png",
+    "colorMain": "#8b1538",
+    "colorSub": "#e9a2b2",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 4
+  },
+  "epiphaneia": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/5a9f49152d614451a8ee0957fe3a28d1/epiphaneia_list.png",
+    "colorMain": "#17af87",
+    "colorSub": "#d0dee8",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 11
+  },
+  "logotype": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/dceb3d9190484c2ab6fcd465c8751eba/logotype_list.png",
+    "colorMain": "#7e2d40",
+    "colorSub": "#bd9b60",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "victoire-pisa": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/74830f0fde314abca6ff711118afbdfb/victoirepisa_list.png",
+    "colorMain": "#4146b8",
+    "colorSub": "#f1eb9d",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 31
+  },
+  "rose-kingdom": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/d8395693e7d44d58b051d29b85acf0ea/rosekingdom_list.png",
+    "colorMain": "#cb363d",
+    "colorSub": "#52606b",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 10
+  },
+  "rulership": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/84a7d75432a94a11ba16dc515263342e/rulership_list.png",
+    "colorMain": "#beab08",
+    "colorSub": "#3a4c5c",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 15
+  },
+  "efforia": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/4a93119876e74ecd8b12660a632fecc7/efforia_list.png",
+    "colorMain": "#3cbba7",
+    "colorSub": "#b33137",
+    "category": "umamusume",
+    "birthMonth": 3,
+    "birthDay": 10
+  },
+  "titleholder": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/136a29af837e451e963bbe91880dbfb1/titleholder_list.png",
+    "colorMain": "#4ea547",
+    "colorSub": "#ebe367",
+    "category": "umamusume",
+    "birthMonth": 2,
+    "birthDay": 10
+  },
+  "phalaenopsis": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a71dc787083a49c7b0010755cdb31dc3/phalaenopsis_list.png",
+    "colorMain": "#5ba4d9",
+    "colorSub": "#ae4555",
+    "category": "umamusume",
+    "birthMonth": 4,
+    "birthDay": 4
+  },
+  "happy-meek": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2a04bc169cf4436a93ab79f19c19b966/happymik_list.png",
+    "colorMain": "#729cdb",
+    "colorSub": "#b8b2b9",
+    "category": "staff",
+    "birthMonth": 3,
+    "birthDay": 20
+  },
+  "bitter-glasse": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/0f00e4c009f44283a6bbef7680c35082/bitterglasse_list.png",
+    "colorMain": "#ed4f44",
+    "colorSub": "#674445",
+    "category": "staff",
+    "birthMonth": 4,
+    "birthDay": 1
+  },
+  "little-cocon": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/55922c4a12ed4fc2a7cb84b158c7ce1d/littlecocon_list.png",
+    "colorMain": "#6973ab",
+    "colorSub": "#61c9f5",
+    "category": "staff",
+    "birthMonth": 3,
+    "birthDay": 14
+  },
+  "venus-paques": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/b2cd6bcb61014b5e9f51c1d9c07ffb09/venuspark_list.png",
+    "colorMain": "#215a95",
+    "colorSub": "#db4977",
+    "category": "staff",
+    "birthMonth": 4,
+    "birthDay": 27
+  },
+  "rigantona": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/829453808b664a469beec3d0def366c9/rigantona_list.png",
+    "colorMain": "#da6642",
+    "colorSub": "#755151",
+    "category": "staff",
+    "birthMonth": 4,
+    "birthDay": 22
+  },
+  "sonon-elfie": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/f68afd4bf36643139bb7942c80b5be7f/sononelfie_list.png",
+    "colorMain": "#f07736",
+    "colorSub": "#ffa6d1",
+    "category": "staff",
+    "birthMonth": 3,
+    "birthDay": 23
+  },
+  "otonashi-etsuko": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/4e17a943ad134d08ae12a4d67ee85114/otonashietsuko_list.png",
+    "colorMain": "#4575bf",
+    "colorSub": "#986d64",
+    "category": "staff",
+    "birthMonth": 5,
+    "birthDay": 3
+  },
+  "kiryuin-aoi": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e23de710d8e14542be1e9b9a1428c8c4/kiryuinaoi_list.png",
+    "colorMain": "#464ed2",
+    "colorSub": "#e48cfa",
+    "category": "staff",
+    "birthMonth": 10,
+    "birthDay": 13
+  },
+  "anshinzawa-sasami": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/71783b15668345698f7cc6755b05d0fb/anshinzawasasami_list.png",
+    "colorMain": "#df4945",
+    "colorSub": "#c3cacd",
+    "category": "staff",
+    "birthMonth": 11,
+    "birthDay": 11
+  },
+  "darley-arabian": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3554c8e804a342c0840890b055643d60/darleyarabian_list.png",
+    "colorMain": "#d84556",
+    "colorSub": "#ddaa4d",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "godolphin-barb": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a5ef307acc8f4ee3b88e7d7cffefe9d4/godolphinbarb_list.png",
+    "colorMain": "#3381d8",
+    "colorSub": "#20c8cf",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "byerley-turk": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/a49c57bbd91c466c8335e3d879a1ea7c/byerleyturk_list.png",
+    "colorMain": "#bba61d",
+    "colorSub": "#7874c9",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "satake-mei": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/55547e52d732465d8ee85d0f5f4b53be/satakemei_list.png",
+    "colorMain": "#e4ac34",
+    "colorSub": "#5e4b3c",
+    "category": "staff",
+    "birthMonth": 4,
+    "birthDay": 11
+  },
+  "tsurugi-ryoka": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/2f76d29b4f0a4ae5b047f3ed9f1016cf/tsurugiryoka_list.png",
+    "colorMain": "#b26fbd",
+    "colorSub": "#ffad93",
+    "category": "staff",
+    "birthMonth": 9,
+    "birthDay": 30
+  },
+  "sugar-lights": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/e1631cf19fec4940ace4e4adb7fbad07/sugarlights_list.png",
+    "colorMain": "#5cc0ad",
+    "colorSub": "#c85382",
+    "category": "staff",
+    "birthMonth": 6,
+    "birthDay": 10
+  },
+  "saint-lite": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/6fe1f0532dcb4d7b9afb1f25c21744ee/saintlite_list.png",
+    "colorMain": "#5bb1de",
+    "colorSub": "#ebc6ac",
+    "category": "staff",
+    "birthMonth": 4,
+    "birthDay": 2
+  },
+  "speed-symboli": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/d64cf4d8702648c1bc2aa5c5a6d7afbd/speedsymboli_list.png",
+    "colorMain": "#10a546",
+    "colorSub": "#e3e3e3",
+    "category": "staff",
+    "birthMonth": 5,
+    "birthDay": 3
+  },
+  "haiseiko": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/9649d25c93c2409a85cd9af0444fa051/haiseiko_list.png",
+    "colorMain": "#c23c94",
+    "colorSub": "#e3f5ff",
+    "category": "staff",
+    "birthMonth": 3,
+    "birthDay": 6
+  },
+  "tucker-bryne": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/08cdb7dce3a2419e876a1405306d4a0a/tuckerbryne_list.png",
+    "colorMain": "#c4b076",
+    "colorSub": "#00857d",
+    "category": "staff",
+    "birthMonth": 6,
+    "birthDay": 21
+  },
+  "hoshina-kiyoko": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/d594bf4806a44533a66bef1e96fcf5a4/hoshinakiyoko_list.png",
+    "colorMain": "#316757",
+    "colorSub": "#343f3e",
+    "category": "staff",
+    "birthMonth": 4,
+    "birthDay": 7
+  },
+  "yunohana-bloom": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/3df80272be754893a01b18c65f022cd8/yunohanabloom_list.png",
+    "colorMain": "#ed718c",
+    "colorSub": "#d7d2d5",
+    "category": "staff",
+    "birthMonth": 6,
+    "birthDay": 26
+  },
+  "casino-drive": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/fff5260b6f454d4eaa8204afdd261332/casinodrive_list.png",
+    "colorMain": "#5198b0",
+    "colorSub": "#dde4e2",
+    "category": "staff",
+    "birthMonth": 3,
+    "birthDay": 7
+  },
+  "akasaka-misato": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/69658f1d37444b62a8e451e9b8039fdc/akasakamisato_list.png",
+    "colorMain": "#2a8e6e",
+    "colorSub": "#d75938",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "hosoe-junko": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/9a5022f5c7484b20a86870eccce61c45/hosoejunko_list.png",
+    "colorMain": "#485cc7",
+    "colorSub": "#d8ceda",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "azuma": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/81f6ba4037974efb9f03d21897a60eb8/azuma_list.png",
+    "colorMain": "#de3b34",
+    "colorSub": "#ddccb3",
+    "category": "staff",
+    "birthMonth": null,
+    "birthDay": null
+  },
+  "win-marilyn": {
+    "thumbImg": "https://images.microcms-assets.io/assets/973fc097984b400db8729642ddff5938/bea559b24f2d45a68118543f109d219f/winmarilyn_list.png",
+    "colorMain": "#b9214a",
+    "colorSub": "#283640",
+    "category": "umamusume",
+    "birthMonth": 5,
+    "birthDay": 23
+  }
+}

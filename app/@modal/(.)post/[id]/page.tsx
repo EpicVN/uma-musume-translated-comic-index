@@ -25,6 +25,7 @@ export default async function InterceptedPostPage(props: Props) {
         ? searchParams.translator
         : undefined,
     sort: typeof searchParams.sort === "string" ? searchParams.sort : undefined,
+    type: typeof searchParams.type === "string" ? searchParams.type : undefined,
     tl: targetTl,
   };
 

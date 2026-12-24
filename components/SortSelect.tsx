@@ -33,6 +33,18 @@ export default function SortSelect() {
         className="w-full h-10 px-3 rounded-lg bg-[#0b1622] border border-[#27364b] hover:border-[#3db4f2]/60 focus:border-[#3db4f2] text-xs text-white focus:outline-none transition cursor-pointer disabled:opacity-50"
       >
         <optgroup
+          label="Popularity"
+          className="bg-[#151f2e] text-[#8ba0b2] font-semibold"
+        >
+          <option value="trending" className="text-white font-normal">
+            📈 Trending (30 Days)
+          </option>
+          <option value="popular" className="text-white font-normal">
+            🔥 Most Popular
+          </option>
+        </optgroup>
+
+        <optgroup
           label="Translation Date"
           className="bg-[#151f2e] text-[#8ba0b2] font-semibold"
         >

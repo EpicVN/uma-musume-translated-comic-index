@@ -1,0 +1,83 @@
+[
+  {
+    "slug": "umayome",
+    "name": "UmaYome",
+    "jp": "ウマ嫁",
+    "category": "THEME",
+    "emoji": "💍",
+    "colorCode": "#f472b6",
+    "keywords": ["umayome", "uma yome", "uma wife", "wife", "married", "marriage", "wedding", "bride", "newlywed", "honeymoon", "ウマ嫁", "嫁", "結婚", "新婚", "夫婦", "奥さん", "プロポーズ"]
+  },
+  {
+    "slug": "romance",
+    "name": "Trainer × Uma",
+    "jp": "トレウマ",
+    "category": "THEME",
+    "emoji": "💘",
+    "colorCode": "#fb7185",
+    "keywords": ["trainer x", "umatore", "toreuma", "date", "confession", "kiss", "lover", "boyfriend", "girlfriend", "love", "トレウマ", "ウマトレ", "告白", "デート", "恋人", "キス", "両想い"]
+  },
+  {
+    "slug": "uma-yuri",
+    "name": "Uma × Uma",
+    "jp": "百合",
+    "category": "THEME",
+    "emoji": "🌸",
+    "colorCode": "#e879f9",
+    "keywords": ["yuri", "umayuri", "uma x uma", "百合", "てぇてぇ", "ウマ百合"]
+  },
+  {
+    "slug": "christmas",
+    "name": "Christmas",
+    "jp": "クリスマス",
+    "category": "EVENT",
+    "emoji": "🎄",
+    "colorCode": "#ef4444",
+    "keywords": ["christmas", "xmas", "santa", "reindeer", "クリスマス", "サンタ", "聖夜"]
+  },
+  {
+    "slug": "new-year",
+    "name": "New Year",
+    "jp": "お正月",
+    "category": "EVENT",
+    "emoji": "🎍",
+    "colorCode": "#f59e0b",
+    "keywords": ["new year", "hatsumode", "kimono", "あけまして", "お正月", "正月", "初詣", "振袖", "賀正"]
+  },
+  {
+    "slug": "valentine",
+    "name": "Valentine",
+    "jp": "バレンタイン",
+    "category": "EVENT",
+    "emoji": "🍫",
+    "colorCode": "#ec4899",
+    "keywords": ["valentine", "chocolate", "choco", "バレンタイン", "チョコ"]
+  },
+  {
+    "slug": "halloween",
+    "name": "Halloween",
+    "jp": "ハロウィン",
+    "category": "EVENT",
+    "emoji": "🎃",
+    "colorCode": "#a855f7",
+    "keywords": ["halloween", "trick or treat", "ハロウィン", "仮装"]
+  },
+  {
+    "slug": "summer",
+    "name": "Summer",
+    "jp": "夏・水着",
+    "category": "EVENT",
+    "emoji": "🏖️",
+    "colorCode": "#06b6d4",
+    "keywords": ["swimsuit", "beach", "bikini", "summer camp", "pool", "水着", "夏合宿", "海水浴"]
+  },
+  {
+    "slug": "4-koma",
+    "name": "4-Koma",
+    "jp": "4コマ",
+    "category": "THEME",
+    "emoji": "📰",
+    "colorCode": "#38bdf8",
+    "keywords": ["4-koma", "4koma", "yonkoma", "4コマ", "四コマ", "４コマ"]
+  }
+]

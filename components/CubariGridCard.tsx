@@ -1,12 +1,12 @@
 "use client";
 
-import { CubariChapter, CubariData } from "@/lib/reader";
+import type { CubariCardSummary } from "@/lib/reader";
 import Image from "next/image";
 import { useState, useEffect } from "react";
 import { format } from "date-fns";
 
 interface CubariGridCardProps {
-  data: CubariData;
+  data: CubariCardSummary;
   link: string;
   priority?: boolean;
 }
@@ -37,11 +37,8 @@ export default function CubariGridCard({
     };
   }, [isOpenModal]);
 
-  const chapters = Object.entries(data.chapters);
-  const latestChapter: CubariChapter | undefined = chapters.at(-1)?.[1];
-
-  const formattedDate = latestChapter?.last_updated
-    ? format(new Date(Number(latestChapter.last_updated) * 1000), "MMM d, yyyy")
+  const formattedDate = data.latestUpdated
+    ? format(new Date(data.latestUpdated * 1000), "MMM d, yyyy")
     : null;
 
   return (
@@ -146,7 +143,7 @@ export default function CubariGridCard({
             {/* Chapter Badge */}
             <div className="flex items-center gap-1 bg-black/60 border border-white/20 px-2 py-0.5 rounded-md backdrop-blur-md shadow-lg shrink-0">
               <span className="text-[9px] font-black text-[#3db4f2]">
-                {chapters.length} CH
+                {data.chapterCount} CH
               </span>
             </div>
           </div>
@@ -194,11 +191,11 @@ export default function CubariGridCard({
                 </h3>
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-[#3db4f2] font-bold">
-                    {chapters.length} Chapters
+                    {data.chapterCount} Chapters
                   </span>
                   <span className="text-[#64748b]">•</span>
                   <span className="text-[#8ba0b2] truncate">
-                    Latest: {latestChapter?.title || "N/A"}
+                    Latest: {data.latestChapterTitle || "N/A"}
                   </span>
                 </div>
               </div>

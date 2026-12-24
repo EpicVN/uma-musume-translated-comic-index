@@ -1,7 +1,14 @@
 import { PrismaClient } from "@prisma/client";
 import { scrapeTweetMetadata, TweetData } from "../lib/scraper";
-import { scrapePixivMetadata } from "../lib/scraper-pixiv";
+import { scrapePixivMetadata, PixivSeriesNavData } from "../lib/scraper-pixiv";
 import { autoTagPost } from "../lib/tagger";
+import { autoAssignSeriesForPost } from "../lib/series-detector";
+import { scrapeSinglePost } from "../lib/scrape-single-api";
+import {
+  resolveTranslatedThreadParent,
+  shouldCheckTopDownSelfReplies,
+  sortTweetIdsOldestFirst,
+} from "../lib/thread-linker";
 import { chromium, Browser, BrowserContext, Page, Response } from "playwright";
 import * as dotenv from "dotenv";
 
@@ -21,12 +28,16 @@ interface TranslatorTarget {
 
 interface ExtendedTweetData extends TweetData {
   photos?: string[];
+  selfReplyChildren?: ExtendedTweetData[];
 }
 
 interface ScrapedResult {
   artistName: string;
   translatorHandle: string;
   tweetId: string;
+  rootTweetId?: string;
+  partNumber?: number;
+  imageCount?: number;
   tweetUrl: string;
   imageUrl?: string;
 }
@@ -246,11 +257,41 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
 
   if (posts.length === 0) return;
 
+  // Group multi-part thread tweets scraped in the same run into a single embed
+  const groupedMap = new Map<
+    string,
+    ScrapedResult & { partsCount: number; totalImages: number }
+  >();
+  for (const p of posts) {
+    const groupKey = p.rootTweetId || p.tweetId;
+    const existing = groupedMap.get(groupKey);
+    if (!existing) {
+      groupedMap.set(groupKey, {
+        ...p,
+        tweetId: groupKey,
+        partsCount: 1,
+        totalImages: p.imageCount || 1,
+      });
+    } else {
+      existing.partsCount += 1;
+      existing.totalImages += p.imageCount || 1;
+      // Prefer Part 1 URL and cover image when root was also scraped
+      if (p.tweetId === groupKey || p.partNumber === 1) {
+        existing.tweetUrl = p.tweetUrl;
+        if (p.imageUrl) existing.imageUrl = p.imageUrl;
+        if (p.artistName && p.artistName !== "Unknown Artist") {
+          existing.artistName = p.artistName;
+        }
+      }
+    }
+  }
+  const groupedPosts = Array.from(groupedMap.values());
+
   try {
     const CHUNK_SIZE = 10;
-    const batches: ScrapedResult[][] = [];
-    for (let i = 0; i < posts.length; i += CHUNK_SIZE) {
-      batches.push(posts.slice(i, i + CHUNK_SIZE));
+    const batches: (typeof groupedPosts)[] = [];
+    for (let i = 0; i < groupedPosts.length; i += CHUNK_SIZE) {
+      batches.push(groupedPosts.slice(i, i + CHUNK_SIZE));
     }
 
     for (let index = 0; index < batches.length; index++) {
@@ -259,9 +300,13 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
         const cleanImageUrl = p.imageUrl
           ? p.imageUrl.replace(/name=[a-zA-Z0-9]+/, "name=medium")
           : undefined;
+        const partSuffix =
+          p.partsCount > 1
+            ? ` [${p.partsCount} parts · ${p.totalImages}P]`
+            : "";
 
         return {
-          title: `${p.artistName} ➔ @${p.translatorHandle}`,
+          title: `${p.artistName} ➔ @${p.translatorHandle}${partSuffix}`,
           url: p.tweetUrl,
           color: 4044018,
           image: cleanImageUrl ? { url: cleanImageUrl } : undefined,
@@ -271,7 +316,7 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
 
       const content =
         index === 0
-          ? `✅ **Update Complete!** Found and saved **${posts.length}** new translated comic(s).`
+          ? `✅ **Update Complete!** Found and saved **${groupedPosts.length}** new translated comic(s) (${posts.length} tweet part(s)).`
           : undefined;
 
       const res = await fetch(webhookUrl, {
@@ -406,6 +451,7 @@ async function expandTcoLinksInText(text: string): Promise<string> {
       const res = await fetch(shortUrl, {
         method: "GET",
         redirect: "follow",
+        signal: AbortSignal.timeout(8000),
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -494,16 +540,13 @@ function attachGraphQLErrorLogger(page: Page, contextLabel: string): void {
 
 async function clickAllNSFWBypassButtons(page: Page): Promise<void> {
   const nsfwSelectors = [
-    'button:has-text("Show")',
-    'button:has-text("View")',
-    'button:has-text("Xem")',
-    'div[role="button"]:has-text("Show")',
-    'div[role="button"]:has-text("View")',
-    'div[role="button"]:has-text("Xem")',
     '[data-testid="empty_state_button_text"]',
-    'div[data-testid="tweet"] div[role="button"]:has(span)',
-    'div[aria-label*="sensitive" i]',
-    'div[aria-label*="warning" i]',
+    'div[aria-label*="sensitive" i] div[role="button"]',
+    'div[aria-label*="warning" i] div[role="button"]',
+    'article[data-testid="tweet"] button:has-text("Show")',
+    'article[data-testid="tweet"] button:has-text("View")',
+    'article[data-testid="tweet"] div[role="button"]:has-text("Show")',
+    'article[data-testid="tweet"] div[role="button"]:has-text("View")',
   ];
 
   for (const sel of nsfwSelectors) {
@@ -712,6 +755,9 @@ interface TwitterMediaEntity {
 interface TwitterLegacyTweet {
   full_text?: string;
   created_at?: string;
+  conversation_id_str?: string;
+  in_reply_to_status_id_str?: string;
+  in_reply_to_screen_name?: string;
   entities?: {
     urls?: TwitterUrlEntity[];
     media?: TwitterMediaEntity[];
@@ -743,6 +789,9 @@ interface TwitterTargetTweet {
       result?: TwitterUserResult;
     };
   };
+  quoted_status_result?: {
+    result?: Record<string, unknown>;
+  };
   note_tweet?: {
     note_tweet_results?: {
       result?: {
@@ -767,6 +816,89 @@ async function scrapeNSFWWithBrowser(
 
   const captured = {
     graphqlTweetData: null as Partial<ExtendedTweetData> | null,
+    threadCandidates: new Map<string, ExtendedTweetData>(),
+  };
+
+  const parseGraphqlTweetNode = (
+    node: TwitterTargetTweet,
+  ): ExtendedTweetData | null => {
+    const nodeId = node.rest_id || node.tweet?.rest_id;
+    if (!nodeId) return null;
+
+    const legacy = node.legacy || {};
+    const userResult = node.core?.user_results?.result || {};
+    const userLegacy = userResult.legacy || {};
+    const noteTweet = node.note_tweet?.note_tweet_results?.result?.text;
+
+    let fullText = noteTweet || legacy.full_text || "";
+    if (legacy.entities?.urls?.length) {
+      for (const u of legacy.entities.urls) {
+        if (u.url && u.expanded_url) {
+          fullText = fullText.replaceAll(u.url, u.expanded_url);
+        }
+      }
+    }
+
+    const photos: string[] = [];
+    const mediaList =
+      legacy.extended_entities?.media || legacy.entities?.media || [];
+    for (const m of mediaList) {
+      if (m.type === "photo" && m.media_url_https) {
+        const orig = m.media_url_https.includes("?")
+          ? m.media_url_https.replace(/name=[a-zA-Z0-9]+/, "name=orig")
+          : `${m.media_url_https}?name=orig`;
+        if (!photos.includes(orig)) photos.push(orig);
+      }
+    }
+
+    const resolvedHandle =
+      userLegacy.screen_name || userResult.core?.screen_name;
+    const resolvedName =
+      userLegacy.name || userResult.core?.name || resolvedHandle;
+
+    // Extract quoted tweet URL right from GraphQL
+    let quotedTweetId: string | undefined;
+    let quotedTweetUrl: string | undefined;
+    const rawQuoted =
+      node.quoted_status_result?.result || findQuotedRecursive(node);
+    if (rawQuoted) {
+      const qTarget = (rawQuoted.tweet || rawQuoted) as Record<string, unknown>;
+      const qId =
+        typeof qTarget.rest_id === "string" ? qTarget.rest_id : undefined;
+      const qCore = qTarget.core as Record<string, unknown> | undefined;
+      const qUserRes = (
+        qCore?.user_results as Record<string, unknown> | undefined
+      )?.result as Record<string, unknown> | undefined;
+      const qLegacy = qUserRes?.legacy as Record<string, unknown> | undefined;
+      const qAuthor = (qLegacy?.screen_name ||
+        (qUserRes?.core as Record<string, unknown> | undefined)
+          ?.screen_name) as string | undefined;
+      if (
+        qId &&
+        qId !== nodeId &&
+        (!resolvedHandle ||
+          qAuthor?.toLowerCase() !== resolvedHandle.toLowerCase())
+      ) {
+        quotedTweetId = qId;
+        quotedTweetUrl = `https://x.com/${qAuthor || "i"}/status/${qId}`;
+      }
+    }
+
+    return {
+      tweetId: nodeId,
+      tweetUrl: `https://x.com/${resolvedHandle || "i"}/status/${nodeId}`,
+      name: resolvedName || "Unknown",
+      handle: resolvedHandle ? `@${resolvedHandle}` : "@unknown",
+      postedAt: legacy.created_at || new Date().toISOString(),
+      text: fullText,
+      quotedTweetId,
+      quotedTweetUrl,
+      conversationId: legacy.conversation_id_str,
+      inReplyToTweetId: legacy.in_reply_to_status_id_str,
+      inReplyToHandle: legacy.in_reply_to_screen_name,
+      photos,
+      hasMedia: photos.length > 0,
+    };
   };
 
   const responseHandler = async (response: Response) => {
@@ -780,75 +912,34 @@ async function scrapeNSFWWithBrowser(
       ) {
         const json: unknown = await response.json();
 
-        const findTweet = (obj: unknown): TwitterTargetTweet | null => {
-          if (!obj || typeof obj !== "object") return null;
+        const collectTweets = (obj: unknown): void => {
+          if (!obj || typeof obj !== "object") return;
           const record = obj as Record<string, unknown>;
 
-          if (record.rest_id === tweetId) {
-            return record as unknown as TwitterTargetTweet;
-          }
-
-          if (record.tweet && typeof record.tweet === "object") {
-            const nested = record.tweet as Record<string, unknown>;
-            if (nested.rest_id === tweetId) {
-              return nested as unknown as TwitterTargetTweet;
-            }
-          }
-
-          for (const key of Object.keys(record)) {
-            const res = findTweet(record[key]);
-            if (res) return res;
-          }
-          return null;
-        };
-
-        const target = findTweet(json);
-        if (target) {
-          const legacy = target.legacy || {};
-          const userResult = target.core?.user_results?.result || {};
-          const userLegacy = userResult.legacy || {};
-          const noteTweet = target.note_tweet?.note_tweet_results?.result?.text;
-
-          // 1. Giải mã toàn bộ link rút gọn t.co thành expanded_url nguyên bản
-          let fullText = noteTweet || legacy.full_text || "";
-          if (legacy.entities?.urls?.length) {
-            for (const u of legacy.entities.urls) {
-              if (u.url && u.expanded_url) {
-                fullText = fullText.replaceAll(u.url, u.expanded_url);
+          if (
+            typeof record.rest_id === "string" &&
+            record.legacy &&
+            typeof record.legacy === "object"
+          ) {
+            const parsed = parseGraphqlTweetNode(
+              record as unknown as TwitterTargetTweet,
+            );
+            if (parsed) {
+              if (parsed.tweetId === tweetId) {
+                captured.graphqlTweetData = parsed;
+              } else if (parsed.hasMedia) {
+                captured.threadCandidates.set(parsed.tweetId, parsed);
               }
             }
           }
 
-          // 2. Lấy toàn bộ ảnh chất lượng gốc
-          const photos: string[] = [];
-          const mediaList =
-            legacy.extended_entities?.media || legacy.entities?.media || [];
-          for (const m of mediaList) {
-            if (m.type === "photo" && m.media_url_https) {
-              const orig = m.media_url_https.includes("?")
-                ? m.media_url_https.replace(/name=[a-zA-Z0-9]+/, "name=orig")
-                : `${m.media_url_https}?name=orig`;
-              if (!photos.includes(orig)) photos.push(orig);
-            }
+          for (const key of Object.keys(record)) {
+            if (key === "quoted_status_result") continue;
+            collectTweets(record[key]);
           }
+        };
 
-          // 3. Lấy đủ cả userLegacy lẫn userResult.core (tránh gán cứng "@unknown")
-          const resolvedHandle =
-            userLegacy.screen_name || userResult.core?.screen_name;
-          const resolvedName =
-            userLegacy.name || userResult.core?.name || resolvedHandle;
-
-          captured.graphqlTweetData = {
-            tweetId,
-            tweetUrl: `https://x.com/i/status/${tweetId}`,
-            name: resolvedName || undefined,
-            handle: resolvedHandle ? `@${resolvedHandle}` : undefined,
-            postedAt: legacy.created_at,
-            text: fullText,
-            photos,
-            hasMedia: photos.length > 0,
-          };
-        }
+        collectTweets(json);
       }
     } catch {
       // Bỏ qua lỗi bắt gói tin phụ
@@ -978,6 +1069,43 @@ async function scrapeNSFWWithBrowser(
         }
       });
 
+      // 5. Trích sẵn quotedTweetUrl và parent article trên DOM nếu có
+      let domQuotedUrl: string | undefined;
+      let domQuotedId: string | undefined;
+      const cleanSelfHandle = handle.replace(/^@/, "").toLowerCase();
+      if (quoteBlock) {
+        const qLinks = Array.from(
+          quoteBlock.querySelectorAll('a[href*="/status/"]'),
+        );
+        for (const ql of qLinks) {
+          const qHref = ql.getAttribute("href") || "";
+          const qm = qHref.match(
+            /(?:twitter\.com|x\.com)?\/([a-zA-Z0-9_]+)\/status\/(\d+)/i,
+          );
+          if (qm && qm[2] !== id && qm[1].toLowerCase() !== cleanSelfHandle) {
+            domQuotedUrl = `https://x.com/${qm[1]}/status/${qm[2]}`;
+            domQuotedId = qm[2];
+            break;
+          }
+        }
+      }
+
+      const currentIdx = allArticles.indexOf(art);
+      let domInReplyToTweetId: string | undefined;
+      let domInReplyToHandle: string | undefined;
+      if (currentIdx > 0) {
+        const parentArt = allArticles[currentIdx - 1];
+        const pLink = parentArt?.querySelector('a[href*="/status/"]');
+        const pHref = pLink?.getAttribute("href") || "";
+        const pm = pHref.match(
+          /(?:twitter\.com|x\.com)?\/([a-zA-Z0-9_]+)\/status\/(\d+)/i,
+        );
+        if (pm && pm[2] !== id) {
+          domInReplyToHandle = pm[1];
+          domInReplyToTweetId = pm[2];
+        }
+      }
+
       return {
         tweetId: id,
         tweetUrl: window.location.href,
@@ -986,6 +1114,10 @@ async function scrapeNSFWWithBrowser(
         postedAt,
         text,
         tCoLinks,
+        quotedTweetId: domQuotedId,
+        quotedTweetUrl: domQuotedUrl,
+        inReplyToTweetId: domInReplyToTweetId,
+        inReplyToHandle: domInReplyToHandle,
         hasMedia: photos.length > 0,
         photos,
       };
@@ -999,6 +1131,42 @@ async function scrapeNSFWWithBrowser(
     const cleanGqlName =
       gqlData?.name && gqlData.name !== "Unknown" ? gqlData.name : undefined;
 
+    const finalAuthorHandle = (
+      cleanGqlHandle ||
+      domData?.handle ||
+      ""
+    )
+      .replace(/^@/, "")
+      .toLowerCase();
+
+    // Filter Top-Down self-reply children belonging to the exact same author & conversation
+    const rootConvId = gqlData?.conversationId || tweetId;
+    const selfReplyChildren = sortTweetIdsOldestFirst(
+      Array.from(captured.threadCandidates.keys()),
+    )
+      .map((cid) => captured.threadCandidates.get(cid)!)
+      .filter((child) => {
+        const childAuthor = (child.handle || "")
+          .replace(/^@/, "")
+          .toLowerCase();
+        if (!finalAuthorHandle || childAuthor !== finalAuthorHandle) {
+          return false;
+        }
+        try {
+          if (BigInt(child.tweetId) <= BigInt(tweetId)) return false;
+        } catch {
+          return false;
+        }
+        const sameConv =
+          child.conversationId === rootConvId ||
+          child.conversationId === tweetId ||
+          child.inReplyToTweetId === tweetId;
+        const replyToSelf =
+          !child.inReplyToHandle ||
+          child.inReplyToHandle.toLowerCase() === finalAuthorHandle;
+        return sameConv && replyToSelf && Boolean(child.photos?.length);
+      });
+
     // 🌟 ƯU TIÊN 1: Dữ liệu bóc tách từ GraphQL (chỉ lấy handle/name hợp lệ)
     if (gqlData && (gqlData.photos?.length || 0) > 0) {
       return {
@@ -1009,8 +1177,14 @@ async function scrapeNSFWWithBrowser(
         postedAt:
           gqlData.postedAt || domData?.postedAt || new Date().toISOString(),
         text: gqlData.text || domData?.text || "",
+        quotedTweetId: gqlData.quotedTweetId || domData?.quotedTweetId,
+        quotedTweetUrl: gqlData.quotedTweetUrl || domData?.quotedTweetUrl,
+        conversationId: gqlData.conversationId,
+        inReplyToTweetId: gqlData.inReplyToTweetId || domData?.inReplyToTweetId,
+        inReplyToHandle: gqlData.inReplyToHandle || domData?.inReplyToHandle,
         hasMedia: true,
         photos: gqlData.photos || domData?.photos || [],
+        selfReplyChildren,
       };
     }
 
@@ -1048,8 +1222,15 @@ async function scrapeNSFWWithBrowser(
         postedAt:
           domData.postedAt || gqlData?.postedAt || new Date().toISOString(),
         text: gqlText.length > domData.text.length ? gqlText : domData.text,
+        quotedTweetId: gqlData?.quotedTweetId || domData.quotedTweetId,
+        quotedTweetUrl: gqlData?.quotedTweetUrl || domData.quotedTweetUrl,
+        conversationId: gqlData?.conversationId,
+        inReplyToTweetId:
+          gqlData?.inReplyToTweetId || domData.inReplyToTweetId,
+        inReplyToHandle: gqlData?.inReplyToHandle || domData.inReplyToHandle,
         hasMedia: domData.hasMedia,
         photos: domData.photos,
+        selfReplyChildren,
       };
     }
 
@@ -1438,7 +1619,9 @@ async function processTranslatorLatest(
     },
   });
 
-  const tweetIdList = await discoverLatestTweetIds(context, target);
+  const tweetIdList = sortTweetIdsOldestFirst(
+    await discoverLatestTweetIds(context, target),
+  );
   console.log(`   👉 Discovered ${tweetIdList.length} tweet IDs in window.`);
 
   if (tweetIdList.length === 0) {
@@ -1459,12 +1642,17 @@ async function processTranslatorLatest(
       .map((post) => post.tweetId),
   );
 
+  const queuedIds = new Set(tweetIdList);
+  const preCapturedChildren = new Map<string, ExtendedTweetData>();
+  const verifiedThreadChildren = new Set<string>();
+
   let skippedCount = 0;
   let failedCount = 0;
   let hasSyncedTranslatorName = false;
 
   for (let idx = 0; idx < tweetIdList.length; idx++) {
     const tId = tweetIdList[idx];
+    const isVerifiedChild = verifiedThreadChildren.has(tId);
 
     if (existingTweetIds.has(tId)) {
       console.log(
@@ -1474,13 +1662,28 @@ async function processTranslatorLatest(
       continue;
     }
 
+    if (isVerifiedChild) {
+      const existingChild = await prisma.translatedPost.findUnique({
+        where: { tweetId: tId },
+        select: { id: true, mediaUrls: true, parentPostId: true },
+      });
+      if (
+        existingChild &&
+        existingChild.mediaUrls.length > 0 &&
+        existingChild.parentPostId
+      ) {
+        existingTweetIds.add(tId);
+        skippedCount++;
+        continue;
+      }
+    }
+
     try {
       const transTweetUrl = `https://x.com/${cleanHandle}/status/${tId}`;
 
-      let transData: ExtendedTweetData | null = await scrapeTweetMetadata(
-        transTweetUrl,
-        false,
-      );
+      let transData: ExtendedTweetData | null =
+        preCapturedChildren.get(tId) ||
+        (await scrapeTweetMetadata(transTweetUrl, false));
 
       if (transData) {
         if (
@@ -1495,17 +1698,23 @@ async function processTranslatorLatest(
           continue;
         }
 
-        if (!matchesTranslationKeywords(transData.text || "", target)) {
+        if (
+          !isVerifiedChild &&
+          !matchesTranslationKeywords(transData.text || "", target)
+        ) {
           skippedCount++;
           continue;
         }
       }
+
+      let usedBrowserForTrans = Boolean(preCapturedChildren.has(tId));
 
       if (!transData || !transData.photos?.length) {
         console.log(
           `   🔞 [NSFW Detected] ID ${tId}: Unlocking content via browser...`,
         );
         transData = await scrapeNSFWWithBrowser(context, transTweetUrl);
+        usedBrowserForTrans = true;
 
         if (!transData) {
           skippedCount++;
@@ -1514,7 +1723,8 @@ async function processTranslatorLatest(
 
         if (
           isExcludedLanguage(transData.text || "") ||
-          !matchesTranslationKeywords(transData.text || "", target)
+          (!isVerifiedChild &&
+            !matchesTranslationKeywords(transData.text || "", target))
         ) {
           console.log(`   🚫 [Skip Excluded Lang (Browser)] ID ${tId}`);
           skippedCount++;
@@ -1585,6 +1795,50 @@ async function processTranslatorLatest(
 
       transData.text = await expandTcoLinksInText(transData.text || "");
 
+      // 🌟 RESOLVE THREAD PARENT (BOTTOM-UP)
+      let threadRes = await resolveTranslatedThreadParent(prisma, {
+        tweetId: transData.tweetId,
+        translatorId: translator.id,
+        translatorHandle: translatorHandleWithAt,
+        conversationId: transData.conversationId,
+        inReplyToTweetId: transData.inReplyToTweetId,
+        inReplyToHandle: transData.inReplyToHandle,
+        text: transData.text,
+      });
+
+      // If parent tweet was posted before the 3-day window and isn't in DB yet, try pulling it once
+      if (
+        threadRes.isChildPart &&
+        !threadRes.rootPostId &&
+        threadRes.missingParentTweetId &&
+        !queuedIds.has(threadRes.missingParentTweetId)
+      ) {
+        const missingId = threadRes.missingParentTweetId;
+        console.log(
+          `   🧵 [Thread Back-Fetch] ID ${tId} replies to older parent ${missingId}; pulling parent first...`,
+        );
+        try {
+          await scrapeSinglePost({
+            inputUrl: `https://x.com/${cleanHandle}/status/${missingId}`,
+            targetLanguage: target.language,
+          });
+          threadRes = await resolveTranslatedThreadParent(prisma, {
+            tweetId: transData.tweetId,
+            translatorId: translator.id,
+            translatorHandle: translatorHandleWithAt,
+            conversationId: transData.conversationId,
+            inReplyToTweetId: transData.inReplyToTweetId,
+            inReplyToHandle: transData.inReplyToHandle,
+            text: transData.text,
+          });
+        } catch (parentErr) {
+          console.warn(
+            `   ⚠️ Could not back-fetch parent tweet ${missingId}:`,
+            formatError(parentErr),
+          );
+        }
+      }
+
       // --- TÌM LINK BÀI GỐC CỦA ARTIST (ƯU TIÊN PIXIV NẾU CÓ) ---
       let originalPixivUrl: string | undefined = extractOriginalPixivUrl(
         transData.text || "",
@@ -1598,9 +1852,18 @@ async function processTranslatorLatest(
           context,
           transTweetUrl,
         );
-        if (fullBrowserData?.text) {
-          transData.text = await expandTcoLinksInText(fullBrowserData.text);
-          originalPixivUrl = extractOriginalPixivUrl(transData.text);
+        usedBrowserForTrans = true;
+        if (fullBrowserData) {
+          if (fullBrowserData.selfReplyChildren?.length) {
+            transData.selfReplyChildren = fullBrowserData.selfReplyChildren;
+          }
+          if (fullBrowserData.quotedTweetUrl && !transData.quotedTweetUrl) {
+            transData.quotedTweetUrl = fullBrowserData.quotedTweetUrl;
+          }
+          if (fullBrowserData.text) {
+            transData.text = await expandTcoLinksInText(fullBrowserData.text);
+            originalPixivUrl = extractOriginalPixivUrl(transData.text);
+          }
         }
       }
 
@@ -1615,7 +1878,11 @@ async function processTranslatorLatest(
           );
         }
 
-        if (!originalTweetUrl) {
+        // Skip extra browser quote lookup if this is a thread child part that can inherit Part 1's source
+        if (
+          !originalTweetUrl &&
+          !(threadRes.isChildPart && threadRes.inheritedOriginalPostId)
+        ) {
           console.log(
             `   🔍 [${idx + 1}/${tweetIdList.length}] Original quote not found in text, resolving via Network/DOM...`,
           );
@@ -1650,6 +1917,7 @@ async function processTranslatorLatest(
       }
 
       let originalPostId: string;
+      let pixivSeriesNav: PixivSeriesNavData | null | undefined = null;
       let fallbackArtistName = "Unknown Artist";
 
       // ==============================================================
@@ -1721,6 +1989,7 @@ async function processTranslatorLatest(
           }
 
           originalPostId = originalPost.id;
+          pixivSeriesNav = pixivData.seriesNavData;
 
           const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
           await safeAutoTagPost(prisma, originalPost.id, combinedText);
@@ -1812,16 +2081,32 @@ async function processTranslatorLatest(
                 mediaUrls: newOrigPhotos,
                 mediaCount: newOrigPhotos.length || 1,
                 artistId: artist.id,
+                conversationId: origData.conversationId || null,
+                inReplyToTweetId: origData.inReplyToTweetId || null,
+                quotedTweetId: origData.quotedTweetId || null,
               },
             });
-          } else if (newOrigPhotos.length > originalPost.mediaUrls.length) {
-            originalPost = await prisma.originalPost.update({
-              where: { id: originalPost.id },
-              data: {
-                mediaUrls: newOrigPhotos,
-                mediaCount: newOrigPhotos.length,
-              },
-            });
+          } else {
+            const origUpdates: Record<string, unknown> = {};
+            if (newOrigPhotos.length > originalPost.mediaUrls.length) {
+              origUpdates.mediaUrls = newOrigPhotos;
+              origUpdates.mediaCount = newOrigPhotos.length;
+            }
+            if (origData.conversationId && !originalPost.conversationId) {
+              origUpdates.conversationId = origData.conversationId;
+            }
+            if (origData.inReplyToTweetId && !originalPost.inReplyToTweetId) {
+              origUpdates.inReplyToTweetId = origData.inReplyToTweetId;
+            }
+            if (origData.quotedTweetId && !originalPost.quotedTweetId) {
+              origUpdates.quotedTweetId = origData.quotedTweetId;
+            }
+            if (Object.keys(origUpdates).length > 0) {
+              originalPost = await prisma.originalPost.update({
+                where: { id: originalPost.id },
+                data: origUpdates,
+              });
+            }
           }
 
           originalPostId = originalPost.id;
@@ -1842,7 +2127,22 @@ async function processTranslatorLatest(
       }
 
       // ==============================================================
-      // TRƯỜNG HỢP 3: KHÔNG TÌM THẤY BẤT KỲ LINK GỐC NÀO
+      // TRƯỜNG HỢP 3: KẾ THỪA BÀI GỐC TỪ PART 1 CỦA THREAD (NẾU LÀ SELF-REPLY)
+      // ==============================================================
+      else if (threadRes.isChildPart && threadRes.inheritedOriginalPostId) {
+        originalPostId = threadRes.inheritedOriginalPostId;
+        const rootOrig = await prisma.originalPost.findUnique({
+          where: { id: originalPostId },
+          include: { artist: true },
+        });
+        if (rootOrig) {
+          fallbackArtistName = rootOrig.artist.name;
+        }
+        await safeAutoTagPost(prisma, originalPostId, transData.text || "");
+      }
+
+      // ==============================================================
+      // TRƯỜNG HỢP 4: KHÔNG TÌM THẤY BẤT KỲ LINK GỐC NÀO
       // ==============================================================
       else {
         console.log(
@@ -1861,6 +2161,14 @@ async function processTranslatorLatest(
           postedAt: parseValidDate(transData.postedAt, transData.tweetId),
           translatorId: translator.id,
           originalPostId: originalPostId,
+          conversationId: transData.conversationId || undefined,
+          inReplyToTweetId: transData.inReplyToTweetId || undefined,
+          ...(threadRes.rootPostId
+            ? {
+                parentPostId: threadRes.rootPostId,
+                partNumber: threadRes.partNumber,
+              }
+            : {}),
         },
         create: {
           tweetId: transData.tweetId,
@@ -1871,13 +2179,76 @@ async function processTranslatorLatest(
           postedAt: parseValidDate(transData.postedAt, transData.tweetId),
           translatorId: translator.id,
           originalPostId: originalPostId,
+          conversationId: transData.conversationId || null,
+          inReplyToTweetId: transData.inReplyToTweetId || null,
+          parentPostId: threadRes.rootPostId || null,
+          partNumber: threadRes.rootPostId ? threadRes.partNumber || 2 : null,
         },
       });
+
+      existingTweetIds.add(transData.tweetId);
+
+      // 🌟 AUTO-SERIES DETECTION (Only on root posts, never on child thread parts)
+      if (!threadRes.rootPostId) {
+        await autoAssignSeriesForPost(prisma, {
+          originalPostId,
+          pixivSeriesNav,
+        }).catch((seriesErr) =>
+          console.warn(
+            `   ⚠️ [AutoSeries Warning] Failed on post ${originalPostId}:`,
+            formatError(seriesErr),
+          ),
+        );
+      }
+
+      // 🌟 TOP-DOWN THREAD DISCOVERY: Nếu bài gốc có 4 ảnh hoặc ký hiệu (1/N), kiểm tra TweetDetail để gom luôn Part 2, 3 (dù không có hashtag)
+      if (
+        !threadRes.rootPostId &&
+        shouldCheckTopDownSelfReplies(
+          transData.text,
+          transData.photos?.length || 0,
+        )
+      ) {
+        let children = transData.selfReplyChildren;
+        if (!children && !usedBrowserForTrans) {
+          const detailData = await scrapeNSFWWithBrowser(
+            context,
+            transTweetUrl,
+          );
+          children = detailData?.selfReplyChildren;
+        }
+
+        if (children && children.length > 0) {
+          const newlyQueued: string[] = [];
+          for (const child of children) {
+            if (
+              !queuedIds.has(child.tweetId) &&
+              !existingTweetIds.has(child.tweetId)
+            ) {
+              queuedIds.add(child.tweetId);
+              preCapturedChildren.set(child.tweetId, child);
+              verifiedThreadChildren.add(child.tweetId);
+              newlyQueued.push(child.tweetId);
+            }
+          }
+
+          if (newlyQueued.length > 0) {
+            const orderedNew = sortTweetIdsOldestFirst(newlyQueued);
+            tweetIdList.splice(idx + 1, 0, ...orderedNew);
+            console.log(
+              `   🧵 [Thread Top-Down] Queued ${orderedNew.length} self-reply continuation part(s) for ${tId}: [${orderedNew.join(", ")}]`,
+            );
+          }
+        }
+      }
 
       newScrapedPosts.push({
         artistName: fallbackArtistName,
         translatorHandle: cleanHandle,
         tweetId: transData.tweetId,
+        rootTweetId: threadRes.rootTweetId || transData.tweetId,
+        partNumber: threadRes.rootPostId ? threadRes.partNumber : 1,
+        imageCount: transData.photos?.length || 0,
         tweetUrl: transData.tweetUrl,
         imageUrl: transData.photos?.[0],
       });
@@ -1887,9 +2258,12 @@ async function processTranslatorLatest(
         ? "❓ Unknown Artist"
         : fallbackArtistName;
       const sourceStatus = isUnknown ? " [No Quote/Fallback]" : "";
+      const threadBadge = threadRes.rootPostId
+        ? ` [🧵 Part ${threadRes.partNumber} of ${threadRes.rootTweetId}]`
+        : "";
 
       console.log(
-        `   ✅ [New] ${artistDisplay} ➔ @${cleanHandle} (${tId}) [${transData.photos?.length || 0} images]${sourceStatus}`,
+        `   ✅ [New] ${artistDisplay} ➔ @${cleanHandle} (${tId}) [${transData.photos?.length || 0} images]${threadBadge}${sourceStatus}`,
       );
     } catch (tweetErr) {
       failedCount++;

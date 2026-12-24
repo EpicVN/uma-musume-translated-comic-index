@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+import { revalidateComicCaches } from "@/lib/cache-invalidation";
 
 export async function GET(request: NextRequest) {
   const secret = request.nextUrl.searchParams.get("secret");
@@ -10,8 +11,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // revalidatePath("/", "layout") sẽ tự động dọn sạch cache của toàn bộ page,
-    // bao gồm cả getFilterOptions lẫn feed data trên homepage mà không lo lệch type
+    revalidateComicCaches();
     revalidatePath("/", "layout");
 
     return NextResponse.json({

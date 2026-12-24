@@ -1,5 +1,11 @@
 // lib/scraper-pixiv.ts
 
+export interface PixivSeriesNavData {
+  seriesId: string;
+  title: string;
+  order: number;
+}
+
 export interface PixivScrapedData {
   illustId: string;
   title: string;
@@ -11,6 +17,7 @@ export interface PixivScrapedData {
   postedAt: string;
   pageCount: number;
   mediaUrls: string[];
+  seriesNavData?: PixivSeriesNavData | null;
 }
 
 /**
@@ -91,12 +98,16 @@ export async function scrapePixivMetadata(
       }
     }
 
-    // ⚠️ LƯU Ý VỀ HIỂN THỊ ẢNH (Chống 403 Forbidden):
-    // Pixiv chặn hotlink (Referer check). Thay thế host "i.pximg.net" sang proxy công khai "i.pixiv.cat"
-    // để web Next.js của bạn có thể tải và render ảnh bình thường.
-    const safeMediaUrls = originalPhotos.map((url) =>
-      url.replace("i.pximg.net", "i.pixiv.cat"),
-    );
+    let seriesNavData: PixivSeriesNavData | null = null;
+    if (body.seriesNavData && body.seriesNavData.seriesId) {
+      seriesNavData = {
+        seriesId: String(body.seriesNavData.seriesId),
+        title: String(
+          body.seriesNavData.title || body.title || "Pixiv Series",
+        ).trim(),
+        order: Number(body.seriesNavData.order) || 1,
+      };
+    }
 
     return {
       illustId,
@@ -109,6 +120,7 @@ export async function scrapePixivMetadata(
       postedAt: body.createDate || new Date().toISOString(),
       pageCount,
       mediaUrls: originalPhotos, // Lưu thẳng mảng URL gốc "https://i.pximg.net/..."
+      seriesNavData,
     };
   } catch (err) {
     console.error(`[Pixiv Scraper Error] ${pixivUrl}:`, err);

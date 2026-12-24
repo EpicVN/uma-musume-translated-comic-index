@@ -4,11 +4,14 @@ import {
   InteractionType,
   InteractionResponseType,
 } from "discord-interactions";
-import { PrismaClient, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { revalidateComicCaches } from "@/lib/cache-invalidation";
 import { scrapeTweetData } from "@/lib/api-twitter-scraper";
 import { scrapePixivMetadata, extractPixivId } from "@/lib/scraper-pixiv";
 import { scrapeSinglePost } from "@/lib/scrape-single-api";
+import { slugifySeriesTitle } from "@/lib/series-detector";
 // import { waitUntil } from "@vercel/functions";
 
 interface DiscordCommandOption {
@@ -20,11 +23,6 @@ interface DiscordCommandOption {
 // Configure maximum execution duration for background serverless jobs on Vercel
 export const maxDuration = 60;
 
-// Initialize Prisma Client Singleton to prevent connection exhaustion in serverless environments
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
-const prisma = globalForPrisma.prisma || new PrismaClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
-
 interface RevalidateOptions {
   postId?: string;
   originalPostId?: string;
@@ -34,25 +32,12 @@ interface RevalidateOptions {
 
 export function revalidateComicUpdates(options: RevalidateOptions) {
   try {
-    revalidatePath("/", "page");
-
-    if (options.postId) {
-      revalidatePath(`/post/${options.postId}`, "page");
-    }
-
-    if (options.originalPostId && options.originalPostId !== options.postId) {
-      revalidatePath(`/post/${options.originalPostId}`, "page");
-    }
-
-    if (options.artistHandle) {
-      const handle = encodeURIComponent(options.artistHandle.trim());
-      revalidatePath(`/artist/${handle}`, "page");
-      revalidatePath(`/creator/${handle}`, "page");
-    }
+    revalidateComicCaches({
+      postIds: [options.postId, options.originalPostId],
+      creatorHandles: [options.artistHandle],
+    });
 
     if (options.characterSlugs && options.characterSlugs.length > 0) {
-      revalidatePath("/characters", "page");
-
       const uniqueSlugs = new Set(
         options.characterSlugs.map((s) => s?.trim()).filter(Boolean),
       );
@@ -411,6 +396,72 @@ export async function POST(req: NextRequest) {
           });
         }
 
+        // --- 1.0 HANDLE COMIC_SUBMISSION (Auto-scrape brand new submission) ---
+        if (report.type === "COMIC_SUBMISSION") {
+          let subData: { url?: string; originalUrl?: string; language?: string } = {};
+          try {
+            subData = JSON.parse(report.content);
+          } catch {
+            subData = { url: report.content.trim() };
+          }
+          if (!subData.url) {
+            throw new Error("Missing source URL");
+          }
+
+          const scrapeResult = await scrapeSinglePost({
+            inputUrl: subData.url,
+            explicitOriginalUrl: subData.originalUrl,
+            targetLanguage: subData.language || "en",
+          });
+
+          revalidateComicUpdates({
+            postId: scrapeResult.transTweetId,
+            originalPostId: scrapeResult.originalPostId,
+            artistHandle: scrapeResult.artistHandle,
+          });
+
+          const baseUrl =
+            process.env.NEXT_PUBLIC_SITE_URL || "https://www.uma-index.top";
+          const comicLink = `${baseUrl}/post/${scrapeResult.originalPostId}?tl=${scrapeResult.transTweetId}`;
+
+          return NextResponse.json({
+            type: InteractionResponseType.UPDATE_MESSAGE,
+            data: {
+              embeds: [
+                {
+                  title: `✅ Submission #${report.id} APPROVED & SCRAPED`,
+                  color: 0x22c55e,
+                  fields: [
+                    {
+                      name: "Artist",
+                      value: `**${scrapeResult.artistName}** (\`${scrapeResult.artistHandle}\`)`,
+                      inline: true,
+                    },
+                    {
+                      name: "Translator",
+                      value: `**${scrapeResult.translatorName}** (\`${scrapeResult.translatorHandle}\`)`,
+                      inline: true,
+                    },
+                    {
+                      name: "Approved By",
+                      value: `**${modUsername}**`,
+                      inline: true,
+                    },
+                    {
+                      name: "Indexed Result",
+                      value: `✨ Scraped **${scrapeResult.translatedImagesCount}** page(s) • [Open comic on website](${comicLink})`,
+                      inline: false,
+                    },
+                  ],
+                  footer: { text: "Umazing Index • Community Submission" },
+                  timestamp: new Date().toISOString(),
+                },
+              ],
+              components: [],
+            },
+          });
+        }
+
         // Lấy đúng ID gốc ĐỂ THÊM TAG VÀ SỬA LINK
         const targetOriginalPostId = await resolveOriginalPostId(report.postId);
 
@@ -495,7 +546,11 @@ export async function POST(req: NextRequest) {
               });
             }
 
-            // revalidateComicUpdates({ postId: report.postId, originalPostId: finalOriginalPostId, artistHandle: artistHandle });
+            revalidateComicUpdates({
+              postId: report.postId,
+              originalPostId: finalOriginalPostId,
+              artistHandle: artistHandle,
+            });
             appliedDetails = [
               `🎨 **Pixiv Source Linked:** [Pixiv #${pixivId}](https://www.pixiv.net/artworks/${pixivId})`,
               `Artist: **${pixivData.artistName}** (\`${artistHandle}\`)`,
@@ -574,7 +629,11 @@ export async function POST(req: NextRequest) {
               });
             }
 
-            // revalidateComicUpdates({ postId: report.postId, originalPostId: finalOriginalPostId, artistHandle: scraped?.artistHandle });
+            revalidateComicUpdates({
+              postId: report.postId,
+              originalPostId: finalOriginalPostId,
+              artistHandle: scraped?.artistHandle,
+            });
             const imgCount = scraped?.mediaUrls.length || 0;
             appliedDetails = [
               existingOriginalPost ? `🔗 Linked to Existing Original Post (\`${finalOriginalPostId}\`)` : `Updated Tweet URL: ${tweetUrl}`,
@@ -604,40 +663,101 @@ export async function POST(req: NextRequest) {
           const affectedSlugs: string[] = [];
 
           if (tagData.action === "ADD" && targetTags.length > 0) {
-            for (const tagName of targetTags) {
-              const slug = slugify(tagName) || `tag-${Date.now()}`;
-              affectedSlugs.push(slug);
+            const addedNames: string[] = [];
+            const removedNames: string[] = [];
 
-              const tag = await prisma.tag.upsert({
-                where: { name: tagName },
-                update: {},
-                create: { name: tagName, slug, category: "CHARACTER" },
-              });
+            for (const rawName of targetTags) {
+              const normalized = rawName.replace(/^(REMOVE::)+/, "REMOVE::").trim();
+              if (!normalized) continue;
 
-              await prisma.postTag.upsert({
-                where: {
-                  postId_tagId: { postId: targetOriginalPostId, tagId: tag.id },
-                },
-                update: { isManual: true },
-                create: { postId: targetOriginalPostId, tagId: tag.id, isManual: true },
-              });
+              if (normalized.startsWith("REMOVE::")) {
+                const cleanName = normalized.replace(/^REMOVE::/, "").trim();
+                if (!cleanName) continue;
+                const slug = slugify(cleanName);
+                if (slug) affectedSlugs.push(slug);
+
+                const existing = await prisma.tag.findFirst({
+                  where: {
+                    OR: [
+                      { name: { equals: cleanName, mode: "insensitive" } },
+                      ...(slug ? [{ slug }] : []),
+                    ],
+                  },
+                });
+                if (existing) {
+                  await prisma.postTag.deleteMany({
+                    where: { postId: targetOriginalPostId, tagId: existing.id },
+                  });
+                }
+                removedNames.push(cleanName);
+              } else {
+                const slug = slugify(normalized) || `tag-${Date.now()}`;
+                affectedSlugs.push(slug);
+
+                const existing = await prisma.tag.findFirst({
+                  where: {
+                    OR: [
+                      { name: { equals: normalized, mode: "insensitive" } },
+                      { slug },
+                    ],
+                  },
+                });
+
+                const tag =
+                  existing ||
+                  (await prisma.tag.create({
+                    data: { name: normalized, slug, category: "CHARACTER" },
+                  }));
+
+                await prisma.postTag.upsert({
+                  where: {
+                    postId_tagId: { postId: targetOriginalPostId, tagId: tag.id },
+                  },
+                  update: { isManual: true },
+                  create: {
+                    postId: targetOriginalPostId,
+                    tagId: tag.id,
+                    isManual: true,
+                  },
+                });
+                addedNames.push(tag.name);
+              }
             }
-            appliedDetails = `➕ Added Tag(s): ${targetTags.map((t) => `**${t}**`).join(", ")}`;
+
+            const parts: string[] = [];
+            if (addedNames.length > 0) {
+              parts.push(`➕ Added: ${addedNames.map((t) => `**${t}**`).join(", ")}`);
+            }
+            if (removedNames.length > 0) {
+              parts.push(`❌ Removed: ${removedNames.map((t) => `**${t}**`).join(", ")}`);
+            }
+            appliedDetails = parts.join(" • ") || "Updated tags";
             
           } else if (tagData.action === "REMOVE" && targetTags.length > 0) {
-            for (const tagName of targetTags) {
+            const cleanedRemoved: string[] = [];
+            for (const rawName of targetTags) {
+              const tagName = rawName.replace(/^(REMOVE::)+/, "").trim();
+              if (!tagName) continue;
               const slug = slugify(tagName);
               if (slug) affectedSlugs.push(slug);
 
-              const tag = await prisma.tag.findUnique({ where: { name: tagName } });
+              const tag = await prisma.tag.findFirst({
+                where: {
+                  OR: [
+                    { name: { equals: tagName, mode: "insensitive" } },
+                    ...(slug ? [{ slug }] : []),
+                  ],
+                },
+              });
 
               if (tag) {
                 await prisma.postTag.deleteMany({
                   where: { postId: targetOriginalPostId, tagId: tag.id },
                 });
               }
+              cleanedRemoved.push(tagName);
             }
-            appliedDetails = `❌ Removed Tag(s): ${targetTags.map((t) => `**${t}**`).join(", ")}`;
+            appliedDetails = `❌ Removed Tag(s): ${cleanedRemoved.map((t) => `**${t}**`).join(", ")}`;
             
           } else if (tagData.action === "REPLACE" && tagData.oldTag && tagData.newTag) {
             if (tagData.oldTag) affectedSlugs.push(slugify(tagData.oldTag));
@@ -667,7 +787,11 @@ export async function POST(req: NextRequest) {
             });
             appliedDetails = `🔄 Replaced: **${tagData.oldTag}** ➔ **${tagData.newTag}**`;
           }
-          // revalidateComicUpdates({ postId: report.postId, originalPostId: targetOriginalPostId, characterSlugs: affectedSlugs });
+          revalidateComicUpdates({
+            postId: report.postId,
+            originalPostId: targetOriginalPostId,
+            characterSlugs: affectedSlugs,
+          });
         }
 
         // --- 1.3 HANDLE BROKEN_MEDIA ---
@@ -716,15 +840,207 @@ export async function POST(req: NextRequest) {
             });
             appliedDetails = `🌐 **Restored Translated Images:** Replaced with **${mediaUrls.length}** image(s) from [Source](${mediaData.tweetUrl})`;
           }
-          // revalidateComicUpdates({ postId: report.postId, originalPostId: targetOriginalPostId });
+          revalidateComicUpdates({
+            postId: report.postId,
+            originalPostId: targetOriginalPostId,
+          });
         }
 
-        // --- 1.4 HANDLE IRRELEVANT_CONTENT ---
+        // --- 1.4 HANDLE SERIES_SUGGESTION ---
+        else if (report.type === "SERIES_SUGGESTION") {
+          let payload: {
+            title?: string;
+            order?: number;
+            relatedUrl?: string;
+          } = {};
+          try {
+            payload = JSON.parse(report.content);
+          } catch {
+            payload = { title: report.content.trim() };
+          }
+
+          const origPost = await prisma.originalPost.findUnique({
+            where: { id: targetOriginalPostId },
+            include: {
+              translations: {
+                where: { parentPostId: null },
+                take: 1,
+                select: { mediaUrls: true },
+              },
+            },
+          });
+          if (!origPost) throw new Error("Target comic post could not be found in the database.");
+
+          let targetSeries = null;
+
+          // Try resolving from relatedUrl (/series/<slug> or /post/<id> or status/<tweetId>)
+          if (payload.relatedUrl) {
+            const seriesSlugMatch = payload.relatedUrl.match(/\/series\/([^/?#]+)/i);
+            const postMatch =
+              payload.relatedUrl.match(/\/post\/([^/?#]+)/i) ||
+              payload.relatedUrl.match(/\/status\/(\d+)/i);
+
+            if (seriesSlugMatch) {
+              targetSeries = await prisma.series.findUnique({
+                where: { slug: decodeURIComponent(seriesSlugMatch[1]) },
+              });
+            } else if (postMatch) {
+              const refId = postMatch[1];
+              const refOrig = await prisma.originalPost.findFirst({
+                where: {
+                  OR: [
+                    { id: refId },
+                    { tweetId: refId },
+                    { translations: { some: { OR: [{ id: refId }, { tweetId: refId }] } } },
+                  ],
+                },
+                include: { series: true },
+              });
+              if (refOrig?.series) {
+                targetSeries = refOrig.series;
+              }
+            }
+          }
+
+          if (!targetSeries && payload.title) {
+            targetSeries = await prisma.series.findFirst({
+              where: {
+                artistId: origPost.artistId,
+                title: { equals: payload.title.trim(), mode: "insensitive" },
+              },
+            });
+
+            if (!targetSeries) {
+              const cleanTitle = payload.title.trim();
+              const slug = slugifySeriesTitle(
+                cleanTitle,
+                origPost.id.slice(-5),
+              );
+              targetSeries = await prisma.series.create({
+                data: {
+                  title: cleanTitle,
+                  slug,
+                  artistId: origPost.artistId,
+                  coverUrl:
+                    origPost.translations[0]?.mediaUrls?.[0] ||
+                    origPost.mediaUrls?.[0] ||
+                    null,
+                  isVerified: true,
+                  status: "ONGOING",
+                },
+              });
+            } else if (!targetSeries.isVerified) {
+              targetSeries = await prisma.series.update({
+                where: { id: targetSeries.id },
+                data: { isVerified: true },
+              });
+            }
+          }
+
+          if (!targetSeries) {
+            throw new Error("Missing series title or valid existing series reference.");
+          }
+
+          const existingMax = await prisma.originalPost.aggregate({
+            where: { seriesId: targetSeries.id },
+            _max: { seriesOrder: true },
+          });
+          const finalOrder =
+            payload.order ?? (existingMax._max.seriesOrder || 0) + 1;
+
+          await prisma.originalPost.update({
+            where: { id: targetOriginalPostId },
+            data: {
+              seriesId: targetSeries.id,
+              seriesOrder: finalOrder,
+              chapterLabel: `Ch. ${finalOrder}`,
+            },
+          });
+
+          revalidateComicCaches({
+            postIds: [report.postId, targetOriginalPostId],
+            seriesSlugs: [targetSeries.slug],
+          });
+
+          appliedDetails = `📚 **Assigned to Verified Series:** **${targetSeries.title}** (\`Ch. ${finalOrder}\`)`;
+        }
+
+        // --- 1.5 HANDLE MERGE_THREAD ---
+        else if (report.type === "MERGE_THREAD") {
+          let payload: { rootUrl?: string; partNumber?: number } = {};
+          try {
+            payload = JSON.parse(report.content);
+          } catch {
+            payload = { rootUrl: report.content.trim(), partNumber: 2 };
+          }
+
+          if (!payload.rootUrl) {
+            throw new Error("Missing source URL");
+          }
+
+          const refToken =
+            payload.rootUrl.match(/\/status\/(\d+)/i)?.[1] ||
+            payload.rootUrl.match(/\/post\/([^/?#]+)/i)?.[1] ||
+            payload.rootUrl.trim();
+
+          const rootTrans = await prisma.translatedPost.findFirst({
+            where: {
+              OR: [
+                { id: refToken },
+                { tweetId: refToken },
+                { originalPostId: refToken },
+              ],
+            },
+            orderBy: [{ parentPostId: "asc" }, { postedAt: "asc" }],
+          });
+
+          if (!rootTrans) {
+            throw new Error("Translated comic record not found");
+          }
+
+          const finalRootId = rootTrans.parentPostId || rootTrans.id;
+          const childTrans = await prisma.translatedPost.findFirst({
+            where: {
+              OR: [
+                { id: report.postId },
+                { tweetId: report.postId },
+                { originalPostId: targetOriginalPostId },
+              ],
+            },
+          });
+
+          if (!childTrans || childTrans.id === finalRootId) {
+            throw new Error("Translated comic record not found");
+          }
+
+          const assignedPart = payload.partNumber || 2;
+          await prisma.translatedPost.update({
+            where: { id: finalRootId },
+            data: { partNumber: 1, parentPostId: null },
+          });
+          await prisma.translatedPost.update({
+            where: { id: childTrans.id },
+            data: {
+              parentPostId: finalRootId,
+              partNumber: assignedPart,
+            },
+          });
+
+          revalidateComicCaches({
+            postIds: [report.postId, targetOriginalPostId, finalRootId],
+          });
+          appliedDetails = `🧵 **Merged Multi-Part Thread:** Attached \`${childTrans.tweetId}\` as **Part ${assignedPart}** under root \`${rootTrans.tweetId}\``;
+        }
+
+        // --- 1.6 HANDLE IRRELEVANT_CONTENT ---
         else if (report.type === "IRRELEVANT_CONTENT") {
           await prisma.postTag.deleteMany({ where: { postId: targetOriginalPostId } });
           await prisma.translatedPost.deleteMany({ where: { originalPostId: targetOriginalPostId } });
           await prisma.originalPost.delete({ where: { id: targetOriginalPostId } }).catch(() => {});
-          // revalidateComicUpdates({ postId: report.postId, originalPostId: targetOriginalPostId });
+          revalidateComicUpdates({
+            postId: report.postId,
+            originalPostId: targetOriginalPostId,
+          });
           appliedDetails = `🗑️ **Content Deleted:** The post and all its translations/tags have been permanently removed.`;
         }
 

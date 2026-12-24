@@ -8,6 +8,9 @@ export interface TweetData {
   lang?: string;
   quotedTweetId?: string;
   quotedTweetUrl?: string;
+  conversationId?: string;
+  inReplyToTweetId?: string;
+  inReplyToHandle?: string;
   hasMedia: boolean;
   photos?: string[];
 }
@@ -135,6 +138,23 @@ export async function scrapeTweetMetadata(
 
     const hasMedia = photos.length > 0;
 
+    const conversationId: string | undefined =
+      typeof data.conversation_id_str === "string"
+        ? data.conversation_id_str
+        : undefined;
+    const inReplyToTweetId: string | undefined =
+      typeof data.in_reply_to_status_id_str === "string"
+        ? data.in_reply_to_status_id_str
+        : typeof data.parent?.id_str === "string"
+          ? data.parent.id_str
+          : undefined;
+    const inReplyToHandle: string | undefined =
+      typeof data.in_reply_to_screen_name === "string"
+        ? data.in_reply_to_screen_name
+        : typeof data.parent?.user?.screen_name === "string"
+          ? data.parent.user.screen_name
+          : undefined;
+
     return {
       tweetId,
       tweetUrl: `https://x.com/${data.user?.screen_name || "i"}/status/${tweetId}`,
@@ -145,6 +165,9 @@ export async function scrapeTweetMetadata(
       lang: data.lang,
       quotedTweetId,
       quotedTweetUrl,
+      conversationId,
+      inReplyToTweetId,
+      inReplyToHandle,
       hasMedia,
       photos,
     };

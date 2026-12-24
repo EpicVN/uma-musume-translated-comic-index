@@ -34,6 +34,7 @@ model Creator {
   // Relations
   originalPosts   OriginalPost[]   @relation("ArtistPosts")
   translatedPosts TranslatedPost[] @relation("TranslatorPosts")
+  series          Series[]         @relation("ArtistSeries")
 
   @@index([handle])
   @@index([role])
@@ -54,9 +55,20 @@ model OriginalPost {
   artistId String
   artist   Creator @relation("ArtistPosts", fields: [artistId], references: [id], onDelete: Cascade)
 
+  // Thread & Quote-Chain Metadata (Additive)
+  conversationId   String?
+  inReplyToTweetId String?
+  quotedTweetId    String?
+  parentPostId     String?
+  partNumber       Int?
+  parentPost       OriginalPost?  @relation("OriginalThread", fields: [parentPostId], references: [id], onDelete: SetNull)
+  childParts       OriginalPost[] @relation("OriginalThread")
+
   // Series
-  seriesId String?
-  series   Series? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  seriesId     String?
+  seriesOrder  Float?
+  chapterLabel String?
+  series       Series? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -68,6 +80,11 @@ model OriginalPost {
   @@index([postedAt(sort: Desc)])
   @@index([artistId, postedAt(sort: Desc)])
   @@index([seriesId])
+  @@index([seriesId, seriesOrder])
+  @@index([parentPostId])
+  @@index([conversationId])
+  @@index([inReplyToTweetId])
+  @@index([quotedTweetId])
 }
 
 // -------------------------------------------------------------
@@ -91,6 +108,14 @@ model TranslatedPost {
   isVerified Boolean @default(true)
   viewCount  Int     @default(0)
 
+  // Multi-Part Thread Linking (Additive)
+  conversationId   String?
+  inReplyToTweetId String?
+  parentPostId     String?
+  partNumber       Int?
+  parentPost       TranslatedPost?  @relation("TranslatedThread", fields: [parentPostId], references: [id], onDelete: SetNull)
+  childParts       TranslatedPost[] @relation("TranslatedThread")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
@@ -98,6 +123,11 @@ model TranslatedPost {
   @@index([originalPostId])
   @@index([postedAt(sort: Desc)])
   @@index([translatorId, postedAt(sort: Desc)])
+  @@index([parentPostId, partNumber])
+  @@index([parentPostId, postedAt(sort: Desc)])
+  @@index([parentPostId, viewCount(sort: Desc), postedAt(sort: Desc)])
+  @@index([conversationId])
+  @@index([inReplyToTweetId])
 }
 
 // -------------------------------------------------------------
@@ -143,17 +173,34 @@ model PostTag {
 // -------------------------------------------------------------
 // 5. SERIES
 // -------------------------------------------------------------
+enum SeriesStatus {
+  ONGOING
+  COMPLETED
+  ONESHOT_COLLECTION
+}
+
 model Series {
-  id          String         @id @default(cuid())
-  title       String
-  slug        String         @unique
-  description String?        @db.Text
-  posts       OriginalPost[]
+  id            String         @id @default(cuid())
+  title         String
+  jpTitle       String?
+  slug          String         @unique
+  description   String?        @db.Text
+  coverUrl      String?
+  sourceKey     String?        @unique
+  status        SeriesStatus   @default(ONGOING)
+  isVerified    Boolean        @default(false)
+  matchPatterns String[]       @default([])
+  artistId      String?
+  artist        Creator?       @relation("ArtistSeries", fields: [artistId], references: [id], onDelete: SetNull)
+  posts         OriginalPost[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
   @@index([slug])
+  @@index([artistId])
+  @@index([updatedAt(sort: Desc)])
+  @@index([isVerified])
 }
 
 // -------------------------------------------------------------
@@ -165,6 +212,9 @@ enum ReportType {
   BROKEN_MEDIA
   OTHER
   IRRELEVANT_CONTENT
+  SERIES_SUGGESTION
+  MERGE_THREAD
+  COMIC_SUBMISSION
 }
 
 enum ReportStatus {
@@ -202,4 +252,37 @@ model BlacklistedAccount {
   createdAt DateTime            @default(now())
 
   @@index([type])
+}
+
+// -------------------------------------------------------------
+// 7. Admin Moderation Audit Log & Rollback Snapshots
+// -------------------------------------------------------------
+model AdminAuditLog {
+  id             String    @id @default(cuid())
+  actorName      String    @default("Admin")
+  actorRole      String    @default("mod")
+  entityType     String    // "POST" | "SERIES" | "THREAD" | "REPORT" | "BLACKLIST"
+  entityId       String
+  action         String
+  summary        String
+  beforeSnapshot Json?
+  afterSnapshot  Json?
+  isReverted     Boolean   @default(false)
+  revertedAt     DateTime?
+  revertedBy     String?
+  createdAt      DateTime  @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([entityType, createdAt(sort: Desc)])
+  @@index([isReverted])
+}
+
+// -------------------------------------------------------------
+// 8. Global Site Settings (Owner-controlled Seasonal Themes & Banners)
+// -------------------------------------------------------------
+model SiteSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @default(now()) @updatedAt
 }

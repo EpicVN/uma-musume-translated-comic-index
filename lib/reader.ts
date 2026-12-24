@@ -33,6 +33,36 @@ export interface CubariFile {
   cubariLink: string;
 }
 
+export interface CubariCardSummary {
+  cover: string;
+  title: string;
+  artist: string;
+  author: string;
+  description: string;
+  chapterCount: number;
+  latestChapterTitle: string | null;
+  latestUpdated: number | null;
+}
+
+export function toCubariCardSummary(data: CubariData): CubariCardSummary {
+  const entries = Object.values(data.chapters || {});
+  const latestChapter = entries.at(-1);
+  const latestUpdatedNum = latestChapter?.last_updated
+    ? Number(latestChapter.last_updated)
+    : NaN;
+
+  return {
+    cover: data.cover,
+    title: data.title,
+    artist: data.artist,
+    author: data.author,
+    description: data.description,
+    chapterCount: entries.length,
+    latestChapterTitle: latestChapter?.title || null,
+    latestUpdated: Number.isFinite(latestUpdatedNum) ? latestUpdatedNum : null,
+  };
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const headers: HeadersInit = {
     Accept: "application/vnd.github.v3+json",

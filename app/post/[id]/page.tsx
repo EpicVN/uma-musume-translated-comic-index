@@ -16,9 +16,17 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   // Lấy ID bản dịch được yêu cầu từ URL query (?tl=...)
   const targetTl =
     typeof searchParams.tl === "string" ? searchParams.tl : undefined;
+  const targetTranslator =
+    typeof searchParams.translator === "string"
+      ? searchParams.translator
+      : undefined;
 
-  // Truyền kèm { tl: targetTl } để lấy đúng metadata của bản dịch đó
-  const result = await getPostById(id, { tl: targetTl });
+  // Skip prev/next adjacent SQL queries during metadata generation + share React.cache with page!
+  const result = await getPostById(
+    id,
+    { tl: targetTl, translator: targetTranslator },
+    { skipAdjacent: true },
+  );
 
   if (!result || !result.post) {
     return {
@@ -30,7 +38,12 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
   const { post } = result;
   const cleanTranslator = post.translatorName.replace(/^@/, "");
-  const title = `${post.artistName} (TL by @${cleanTranslator})`;
+  const seriesPrefix = post.series
+    ? `[${post.series.title} • ${post.series.currentLabel}] `
+    : "";
+  const pageCountBadge =
+    post.transMediaUrls.length > 1 ? ` (${post.transMediaUrls.length}P)` : "";
+  const title = `${seriesPrefix}${post.artistName} — TL by @${cleanTranslator}${pageCountBadge}`;
 
   const tagList =
     post.tags && post.tags.length > 0
@@ -94,7 +107,8 @@ export default async function StandalonePostPage(props: Props) {
         ? searchParams.translator
         : undefined,
     sort: typeof searchParams.sort === "string" ? searchParams.sort : undefined,
-    tl: targetTl, // 🌟 Truyền targetTl vào bộ lọc
+    type: typeof searchParams.type === "string" ? searchParams.type : undefined,
+    tl: targetTl,
   };
 
   const result = await getPostById(id, filters);

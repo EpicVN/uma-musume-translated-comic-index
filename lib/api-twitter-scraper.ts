@@ -1,10 +1,14 @@
-interface ScrapedTweet {
+export interface ScrapedTweet {
   id: string;
   text: string;
   artistName: string;
   artistHandle: string;
   mediaUrls: string[];
-  postedAt?: Date; // 👈 Thêm dòng này
+  postedAt?: Date;
+  inReplyToTweetId?: string;
+  inReplyToHandle?: string;
+  quotedTweetId?: string;
+  quotedTweetUrl?: string;
 }
 
 export async function scrapeTweetData(
@@ -40,6 +44,15 @@ export async function scrapeTweetData(
       }
     }
 
+    const quotedTweetId: string | undefined =
+      typeof tweet.quote?.id === "string" ? tweet.quote.id : undefined;
+    const quoteAuthor: string | undefined = tweet.quote?.author?.screen_name;
+    const quotedTweetUrl = quotedTweetId
+      ? quoteAuthor
+        ? `https://x.com/${quoteAuthor}/status/${quotedTweetId}`
+        : `https://x.com/i/status/${quotedTweetId}`
+      : undefined;
+
     return {
       id: tweetId,
       text: tweet.text || "",
@@ -50,6 +63,14 @@ export async function scrapeTweetData(
       postedAt: tweet.created_timestamp
         ? new Date(tweet.created_timestamp * 1000)
         : undefined,
+      inReplyToTweetId:
+        typeof tweet.replying_to_status === "string"
+          ? tweet.replying_to_status
+          : undefined,
+      inReplyToHandle:
+        typeof tweet.replying_to === "string" ? tweet.replying_to : undefined,
+      quotedTweetId,
+      quotedTweetUrl,
     };
   } catch (error) {
     console.error("Error scraping tweet:", error);

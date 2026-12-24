@@ -12,19 +12,23 @@ export default function ResetFilterButton() {
   const selectedArtist = searchParams.get("artist") || "all";
   const selectedTranslator = searchParams.get("translator") || "all";
   const selectedSort = searchParams.get("sort") || "newest";
+  const selectedType = searchParams.get("type") || "all";
 
   const isFiltered = Boolean(
     searchQuery ||
     (selectedTag && selectedTag !== "all") ||
     (selectedArtist && selectedArtist !== "all") ||
     (selectedTranslator && selectedTranslator !== "all") ||
-    (selectedSort && selectedSort !== "newest"),
+    (selectedSort && selectedSort !== "newest") ||
+    (selectedType && selectedType !== "all"),
   );
 
   const handleReset = () => {
-    searchParams.get("mode") === "cubari"
-      ? navigate("/?mode=cubari")
-      : navigate("/?mode=twitter");
+    if (searchParams.get("mode") === "cubari") {
+      navigate("/?mode=cubari");
+    } else {
+      navigate("/?mode=twitter");
+    }
   };
 
   return (

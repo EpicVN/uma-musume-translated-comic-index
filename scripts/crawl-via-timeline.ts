@@ -1,14 +1,14 @@
 import { PrismaClient } from "@prisma/client";
 import { scrapeTweetMetadata, TweetData } from "../lib/scraper";
-import { scrapePixivMetadata } from "../lib/scraper-pixiv";
+import { scrapePixivMetadata, PixivSeriesNavData } from "../lib/scraper-pixiv";
 import { autoTagPost } from "../lib/tagger";
-import { BrowserContext, Page, Response } from "playwright";
+import { autoAssignSeriesForPost } from "../lib/series-detector";
+import {
+  resolveTranslatedThreadParent,
+  sortTweetIdsOldestFirst,
+} from "../lib/thread-linker";
+import { chromium, Browser, BrowserContext, Page, Response } from "playwright";
 import * as dotenv from "dotenv";
-
-import { chromium } from "playwright-extra";
-import stealthPlugin from "puppeteer-extra-plugin-stealth";
-
-chromium.use(stealthPlugin());
 
 import translatorsData from "../config/translators.json";
 
@@ -284,6 +284,7 @@ async function expandTcoLinksInText(text: string): Promise<string> {
       const res = await fetch(shortUrl, {
         method: "GET",
         redirect: "follow",
+        signal: AbortSignal.timeout(8000),
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -332,16 +333,13 @@ const findQuotedRecursive = (obj: unknown): Record<string, unknown> | null => {
 
 async function clickAllNSFWBypassButtons(page: Page): Promise<void> {
   const nsfwSelectors = [
-    'button:has-text("Show")',
-    'button:has-text("View")',
-    'button:has-text("Xem")',
-    'div[role="button"]:has-text("Show")',
-    'div[role="button"]:has-text("View")',
-    'div[role="button"]:has-text("Xem")',
     '[data-testid="empty_state_button_text"]',
-    'div[data-testid="tweet"] div[role="button"]:has(span)',
-    'div[aria-label*="sensitive" i]',
-    'div[aria-label*="warning" i]',
+    'div[aria-label*="sensitive" i] div[role="button"]',
+    'div[aria-label*="warning" i] div[role="button"]',
+    'article[data-testid="tweet"] button:has-text("Show")',
+    'article[data-testid="tweet"] button:has-text("View")',
+    'article[data-testid="tweet"] div[role="button"]:has-text("Show")',
+    'article[data-testid="tweet"] div[role="button"]:has-text("View")',
   ];
 
   for (const sel of nsfwSelectors) {
@@ -1075,7 +1073,9 @@ async function processTranslator(
     },
   });
 
-  const tweetIdList = await discoverTweetIds(context, target);
+  const tweetIdList = sortTweetIdsOldestFirst(
+    await discoverTweetIds(context, target),
+  );
   console.log(
     `\n📦 Discovered ${tweetIdList.length} tweet IDs. Checking existing posts in DB...`,
   );
@@ -1224,6 +1224,16 @@ async function processTranslator(
 
     transData.text = await expandTcoLinksInText(transData.text || "");
 
+    const threadRes = await resolveTranslatedThreadParent(prisma, {
+      tweetId: transData.tweetId,
+      translatorId: translator.id,
+      translatorHandle: translatorHandleWithAt,
+      conversationId: transData.conversationId,
+      inReplyToTweetId: transData.inReplyToTweetId,
+      inReplyToHandle: transData.inReplyToHandle,
+      text: transData.text,
+    });
+
     // --- TÌM LINK BÀI GỐC CỦA ARTIST (ƯU TIÊN PIXIV NẾU CÓ) ---
     let originalPixivUrl: string | undefined = extractOriginalPixivUrl(
       transData.text || "",
@@ -1255,7 +1265,7 @@ async function processTranslator(
         );
       }
 
-      if (!originalTweetUrl) {
+      if (!originalTweetUrl && !(threadRes.isChildPart && threadRes.inheritedOriginalPostId)) {
         console.log(
           `   🔍 [${idx + 1}/${tweetIdList.length}] Original quote not found in text, resolving via Network/DOM...`,
         );
@@ -1285,6 +1295,7 @@ async function processTranslator(
     }
 
     let originalPostId: string;
+    let pixivSeriesNav: PixivSeriesNavData | null | undefined = null;
     let fallbackArtistName = "Unknown Artist";
 
     // ==============================================================
@@ -1356,6 +1367,7 @@ async function processTranslator(
         }
 
         originalPostId = originalPost.id;
+        pixivSeriesNav = pixivData.seriesNavData;
 
         const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
         await autoTagPost(prisma, originalPost.id, combinedText);
@@ -1477,7 +1489,20 @@ async function processTranslator(
     }
 
     // ==============================================================
-    // TRƯỜNG HỢP 3: KHÔNG TÌM THẤY BẤT KỲ LINK GỐC NÀO
+    // TRƯỜNG HỢP 3: KẾ THỪA BÀI GỐC TỪ THREAD ROOT
+    // ==============================================================
+    else if (threadRes.isChildPart && threadRes.inheritedOriginalPostId) {
+      originalPostId = threadRes.inheritedOriginalPostId;
+      const rootOrig = await prisma.originalPost.findUnique({
+        where: { id: originalPostId },
+        include: { artist: true },
+      });
+      if (rootOrig) fallbackArtistName = rootOrig.artist.name;
+      await autoTagPost(prisma, originalPostId, transData.text || "");
+    }
+
+    // ==============================================================
+    // TRƯỜNG HỢP 4: KHÔNG TÌM THẤY BẤT KỲ LINK GỐC NÀO
     // ==============================================================
     else {
       console.log(
@@ -1496,6 +1521,14 @@ async function processTranslator(
         postedAt: parseValidDate(transData.postedAt, transData.tweetId),
         translatorId: translator.id,
         originalPostId: originalPostId,
+        conversationId: transData.conversationId || undefined,
+        inReplyToTweetId: transData.inReplyToTweetId || undefined,
+        ...(threadRes.rootPostId
+          ? {
+              parentPostId: threadRes.rootPostId,
+              partNumber: threadRes.partNumber,
+            }
+          : {}),
       },
       create: {
         tweetId: transData.tweetId,
@@ -1506,8 +1539,21 @@ async function processTranslator(
         postedAt: parseValidDate(transData.postedAt, transData.tweetId),
         translatorId: translator.id,
         originalPostId: originalPostId,
-      },
-    });
+        conversationId: transData.conversationId || null,
+        inReplyToTweetId: transData.inReplyToTweetId || null,
+      parentPostId: threadRes.rootPostId || null,
+      partNumber: threadRes.rootPostId ? threadRes.partNumber || 2 : null,
+    },
+  });
+
+  if (!threadRes.rootPostId) {
+    await autoAssignSeriesForPost(prisma, {
+      originalPostId,
+      pixivSeriesNav,
+    }).catch((err) =>
+      console.warn(`   ⚠️ [AutoSeries Warning] Failed on ${originalPostId}:`, err),
+    );
+  }
 
     savedCount++;
     const isUnknown = fallbackArtistName === "Unknown Artist";
@@ -1526,109 +1572,134 @@ async function processTranslator(
   );
 }
 
+async function launchRealBrowser(isHeadless: boolean): Promise<Browser> {
+  const launchArgs = [
+    "--no-sandbox",
+    "--disable-setuid-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-blink-features=AutomationControlled",
+  ];
+
+  for (const channel of ["chrome", "msedge", "chromium"] as const) {
+    try {
+      const browser = await chromium.launch({
+        channel,
+        headless: isHeadless,
+        args: launchArgs,
+      });
+      console.log(`🌐 Launched browser: ${channel} (headless=${isHeadless})`);
+      return browser;
+    } catch {
+      // Try next channel
+    }
+  }
+
+  return chromium.launch({ headless: isHeadless, args: launchArgs });
+}
+
 async function main() {
   await loadBlacklistFromDB();
+
+  const authToken = process.env.TWITTER_AUTH_TOKEN?.trim();
+  const ct0 = process.env.TWITTER_CT0?.trim();
 
   console.log("🔍 Environment Check:");
   console.log(
     " - DATABASE_URL:",
     process.env.DATABASE_URL ? "Loaded" : "MISSING",
   );
-  console.log(
-    " - TWITTER_AUTH_TOKEN:",
-    process.env.TWITTER_AUTH_TOKEN ? "Loaded" : "MISSING",
-  );
-  console.log(
-    " - TWITTER_CT0:",
-    process.env.TWITTER_CT0 ? "Loaded" : "MISSING",
-  );
+  console.log(" - TWITTER_AUTH_TOKEN:", authToken ? "Loaded" : "MISSING");
+  console.log(" - TWITTER_CT0:", ct0 ? "Loaded" : "MISSING");
 
-  const isHeadless = process.env.HEADLESS === "true";
+  const isHeadless = process.env.HEADLESS !== "false";
+  const browser = await launchRealBrowser(isHeadless);
 
-  const browser = await chromium.launch({
-    headless: isHeadless,
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-blink-features=AutomationControlled",
-    ],
-  });
-
-  const context = await browser.newContext({
-    userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    viewport: { width: 1366, height: 768 },
-    locale: "en-US",
-    timezoneId: "Asia/Ho_Chi_Minh",
-  });
-
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, "webdriver", {
-      get: () => undefined,
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+      locale: "en-US",
+      timezoneId: "Asia/Ho_Chi_Minh",
     });
-  });
 
-  // Chặn font, analytics, video stream nhưng GIỮ LẠI toàn bộ ảnh pbs.twimg.com
-  await context.route("**/*", (route) => {
-    const resourceType = route.request().resourceType();
-    const url = route.request().url();
+    await context.addInitScript(`
+      window.__name = (fn) => fn;
+      Object.defineProperty(navigator, "webdriver", {
+        get: () => undefined,
+      });
+    `);
 
-    if (
-      resourceType === "font" ||
-      url.includes("google-analytics") ||
-      url.includes("analytics") ||
-      url.includes("video.twimg.com") ||
-      url.includes("/video.")
-    ) {
-      return route.abort();
+    // Chặn font, analytics, video stream nhưng GIỮ LẠI toàn bộ ảnh pbs.twimg.com
+    await context.route("**/*", (route) => {
+      const resourceType = route.request().resourceType();
+      const url = route.request().url();
+
+      if (
+        resourceType === "font" ||
+        url.includes("google-analytics") ||
+        url.includes("video.twimg.com") ||
+        url.includes("/video.")
+      ) {
+        return route.abort();
+      }
+      return route.continue();
+    });
+
+    if (authToken && ct0) {
+      const domains = [".x.com", ".twitter.com"];
+      for (const domain of domains) {
+        await context.addCookies([
+          {
+            name: "auth_token",
+            value: authToken,
+            domain,
+            path: "/",
+            httpOnly: true,
+            secure: true,
+            sameSite: "None",
+          },
+          {
+            name: "ct0",
+            value: ct0,
+            domain,
+            path: "/",
+            secure: true,
+            sameSite: "Lax",
+          },
+        ]);
+      }
     }
-    return route.continue();
-  });
 
-  if (process.env.TWITTER_AUTH_TOKEN && process.env.TWITTER_CT0) {
-    const domains = [".x.com", ".twitter.com"];
-    for (const domain of domains) {
-      await context.addCookies([
-        {
-          name: "auth_token",
-          value: process.env.TWITTER_AUTH_TOKEN,
-          domain: domain,
-          path: "/",
-          httpOnly: true,
-          secure: true,
-          sameSite: "None",
-        },
-        {
-          name: "ct0",
-          value: process.env.TWITTER_CT0,
-          domain: domain,
-          path: "/",
-          secure: true,
-          sameSite: "Lax",
-        },
-      ]);
+    const cliFilter = process.argv[2]?.replace(/^@/, "").toLowerCase();
+    const targetsToRun = cliFilter
+      ? TARGET_TRANSLATORS.filter((t) => normalizeHandle(t.handle) === cliFilter)
+      : TARGET_TRANSLATORS;
+
+    console.log(
+      `🚀 Starting timeline crawl across ${targetsToRun.length} translator(s) (headless=${isHeadless})...`,
+    );
+
+    for (const target of targetsToRun) {
+      if (isTranslatorBlacklisted(target.handle)) {
+        console.log(
+          `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
+        );
+        continue;
+      }
+
+      try {
+        await processTranslator(context, target);
+      } catch (err) {
+        console.error(
+          `❌ Translator @${normalizeHandle(target.handle)} failed:`,
+          err,
+        );
+      }
+      console.log(`⏳ Cooldown for 3 seconds before next translator...`);
+      await sleep(3000);
     }
+  } finally {
+    await browser.close().catch(() => {});
   }
-
-  console.log(
-    `🚀 Starting timeline crawl across ${TARGET_TRANSLATORS.length} translators (headless=${isHeadless})...`,
-  );
-
-  for (const target of TARGET_TRANSLATORS) {
-    if (isTranslatorBlacklisted(target.handle)) {
-      console.log(
-        `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
-      );
-      continue;
-    }
-
-    await processTranslator(context, target);
-    console.log(`⏳ Cooldown for 3 seconds before next translator...`);
-    await sleep(3000);
-  }
-
-  await browser.close();
   console.log(`\n🎉 COMPLETED CRAWLING ALL TARGET TRANSLATORS!`);
 }
 

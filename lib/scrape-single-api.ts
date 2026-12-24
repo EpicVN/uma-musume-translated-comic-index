@@ -1,13 +1,11 @@
 // lib/scrape-single-api.ts
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import { scrapeTweetData } from "@/lib/api-twitter-scraper";
 import { scrapePixivMetadata, extractPixivId } from "@/lib/scraper-pixiv";
 import { autoTagPost } from "@/lib/tagger";
-
-// Prisma singleton instance
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
-const prisma = globalForPrisma.prisma || new PrismaClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+import { resolveTranslatedThreadParent } from "@/lib/thread-linker";
+import { autoAssignSeriesForPost } from "@/lib/series-detector";
+import type { PixivSeriesNavData } from "@/lib/scraper-pixiv";
 
 // ============================================================================
 // BLACKLIST & EXCLUSION RULES
@@ -164,6 +162,7 @@ export async function scrapeSinglePost(
 
   // 4. Resolve Original Source (Pixiv vs Twitter vs Fallback)
   let originalPostId: string;
+  let pixivSeriesNav: PixivSeriesNavData | null | undefined = null;
   let finalArtistName = "Unknown Artist";
   let finalArtistHandle = "@unknown";
   let resolvedSourceType: "PIXIV" | "TWITTER" | "UNKNOWN" = "UNKNOWN";
@@ -180,12 +179,23 @@ export async function scrapeSinglePost(
       (explicitOriginalUrl && explicitOriginalUrl.match(/\/status\/(\d+)/)
         ? explicitOriginalUrl
         : null) ||
+      transData.quotedTweetUrl ||
       extractOriginalTweetUrl(
         transData.text || "",
         transTweetId,
         transData.artistHandle,
       );
   }
+
+  // Check if this tweet is a self-reply continuation of an existing translated thread root
+  const threadRes = await resolveTranslatedThreadParent(prisma, {
+    tweetId: transTweetId,
+    translatorId: translator.id,
+    translatorHandle: translatorHandle,
+    inReplyToTweetId: transData.inReplyToTweetId,
+    inReplyToHandle: transData.inReplyToHandle,
+    text: transData.text,
+  });
 
   // --- CASE A: PIXIV SOURCE ---
   if (originalPixivUrl) {
@@ -244,6 +254,7 @@ export async function scrapeSinglePost(
     });
 
     originalPostId = origPost.id;
+    pixivSeriesNav = pixivData.seriesNavData;
     const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
     await autoTagPost(prisma, origPost.id, combinedText);
   }
@@ -313,6 +324,8 @@ export async function scrapeSinglePost(
           mediaUrls: origData.mediaUrls,
           mediaCount: origData.mediaUrls.length,
           artistId: artist.id,
+          inReplyToTweetId: origData.inReplyToTweetId,
+          quotedTweetId: origData.quotedTweetId,
         },
         create: {
           tweetId: origTweetId,
@@ -324,6 +337,8 @@ export async function scrapeSinglePost(
           mediaUrls: origData.mediaUrls,
           mediaCount: origData.mediaUrls.length,
           artistId: artist.id,
+          inReplyToTweetId: origData.inReplyToTweetId,
+          quotedTweetId: origData.quotedTweetId,
         },
       });
 
@@ -363,7 +378,27 @@ export async function scrapeSinglePost(
     }
   }
 
-  // --- CASE C: NO SOURCE FOUND ---
+  // --- CASE C: NO SOURCE FOUND (INHERIT FROM THREAD ROOT IF AVAILABLE) ---
+  else if (threadRes.isChildPart && threadRes.inheritedOriginalPostId) {
+    originalPostId = threadRes.inheritedOriginalPostId;
+    const inheritedOrig = await prisma.originalPost.findUnique({
+      where: { id: originalPostId },
+      include: { artist: true },
+    });
+    if (inheritedOrig) {
+      finalArtistName = inheritedOrig.artist.name;
+      finalArtistHandle = inheritedOrig.artist.handle;
+      resolvedSourceUrl = inheritedOrig.tweetUrl;
+      resolvedSourceType = inheritedOrig.tweetId.startsWith("pixiv-")
+        ? "PIXIV"
+        : inheritedOrig.tweetId.startsWith("unknown-")
+          ? "UNKNOWN"
+          : "TWITTER";
+    }
+    await autoTagPost(prisma, originalPostId, transData.text || "");
+  }
+
+  // --- CASE D: NO SOURCE FOUND ---
   else {
     const unknownArtist = await prisma.creator.upsert({
       where: { handle: "@unknown" },
@@ -404,6 +439,13 @@ export async function scrapeSinglePost(
       translatorId: translator.id,
       originalPostId,
       language: targetLanguage,
+      inReplyToTweetId: transData.inReplyToTweetId,
+      ...(threadRes.rootPostId
+        ? {
+            parentPostId: threadRes.rootPostId,
+            partNumber: threadRes.partNumber,
+          }
+        : {}),
     },
     create: {
       tweetId: transTweetId,
@@ -414,8 +456,20 @@ export async function scrapeSinglePost(
       translatorId: translator.id,
       originalPostId,
       postedAt: transData.postedAt ? new Date(transData.postedAt) : new Date(),
+      inReplyToTweetId: transData.inReplyToTweetId,
+      parentPostId: threadRes.rootPostId || null,
+      partNumber: threadRes.partNumber || null,
     },
   });
+
+  if (!threadRes.rootPostId) {
+    await autoAssignSeriesForPost(prisma, {
+      originalPostId,
+      pixivSeriesNav,
+    }).catch((err) =>
+      console.warn("[AutoSeries Warning] single scrape:", err),
+    );
+  }
 
   return {
     transTweetId,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { usePageNavigation } from "./PageLoadingOverlay";
 
 interface PaginationProps {
@@ -13,6 +13,7 @@ export default function Pagination({
   currentPage,
   totalPages,
 }: PaginationProps) {
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { navigate, isPending } = usePageNavigation();
   const [jumpPage, setJumpPage] = useState("");
@@ -23,7 +24,7 @@ export default function Pagination({
     const validPage = Math.max(1, Math.min(page, totalPages));
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", validPage.toString());
-    navigate(`/?${params.toString()}`);
+    navigate(`${pathname || "/"}?${params.toString()}`);
   };
 
   const handleJumpSubmit = (e: React.FormEvent) => {

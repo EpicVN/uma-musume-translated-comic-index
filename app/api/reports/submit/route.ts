@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PrismaClient, ReportType } from "@prisma/client";
-
-// Khởi tạo Prisma Client Singleton tránh cạn kiệt connection pool
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
-const prisma = globalForPrisma.prisma || new PrismaClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+import { ReportType } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.uma-index.top";
 
@@ -37,6 +33,8 @@ export async function POST(req: NextRequest) {
       "ORIGINAL_LINK",
       "BROKEN_MEDIA",
       "IRRELEVANT_CONTENT",
+      "SERIES_SUGGESTION",
+      "MERGE_THREAD",
     ];
 
     if (!allowedTypes.includes(type)) {
@@ -236,6 +234,30 @@ export async function POST(req: NextRequest) {
       } catch {
         formattedChange = `🖼️ **Details:** ${report.content}`;
       }
+    } else if (report.type === "SERIES_SUGGESTION") {
+      displayType = "Series Suggestion";
+      try {
+        const parsed = JSON.parse(report.content);
+        const lines: string[] = [];
+        if (parsed.title) lines.push(`📚 **Series Title:** \`${parsed.title}\``);
+        if (parsed.order !== undefined)
+          lines.push(`🔢 **Chapter / Order:** \`Ch. ${parsed.order}\``);
+        if (parsed.relatedUrl)
+          lines.push(`🔗 **Reference Link:** ${parsed.relatedUrl}`);
+        formattedChange = lines.join("\n") || report.content;
+      } catch {
+        formattedChange = `📚 **Series:** ${report.content}`;
+      }
+    } else if (report.type === "MERGE_THREAD") {
+      displayType = "Merge Multi-Part Thread";
+      try {
+        const parsed = JSON.parse(report.content);
+        formattedChange =
+          `🧵 **Attach as Part ${parsed.partNumber || 2}**\n` +
+          `🔗 **Part 1 Root:** ${parsed.rootUrl}`;
+      } catch {
+        formattedChange = `🧵 **Root:** ${report.content}`;
+      }
     } else if (report.type === "IRRELEVANT_CONTENT") {
       displayType = "Not Umamusume / Irrelevant";
       formattedChange = report.content
@@ -251,9 +273,13 @@ export async function POST(req: NextRequest) {
           color:
             report.type === "IRRELEVANT_CONTENT"
               ? 0xef4444
-              : /pixiv\.net/i.test(report.content)
-                ? 0x0096fa
-                : 0x38bdf8,
+              : report.type === "SERIES_SUGGESTION"
+                ? 0xf59e0b
+                : report.type === "MERGE_THREAD"
+                  ? 0x10b981
+                  : /pixiv\.net/i.test(report.content)
+                    ? 0x0096fa
+                    : 0x38bdf8,
           thumbnail: previewThumbnail
             ? {
                 url: previewThumbnail.replace(
@@ -317,7 +343,7 @@ export async function POST(req: NextRequest) {
     const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
 
     if (channelId && botToken) {
-      await fetch(
+      const discordRes = await fetch(
         `https://discord.com/api/v10/channels/${channelId}/messages`,
         {
           method: "POST",
@@ -328,12 +354,24 @@ export async function POST(req: NextRequest) {
           body: JSON.stringify(discordPayload),
         },
       );
+      if (!discordRes.ok) {
+        const errBody = await discordRes.text().catch(() => "");
+        console.error(
+          `[Report Discord Bot Error] HTTP ${discordRes.status}: ${errBody}`,
+        );
+      }
     } else if (webhookUrl) {
-      await fetch(webhookUrl, {
+      const discordRes = await fetch(webhookUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(discordPayload),
       });
+      if (!discordRes.ok) {
+        const errBody = await discordRes.text().catch(() => "");
+        console.error(
+          `[Report Discord Webhook Error] HTTP ${discordRes.status}: ${errBody}`,
+        );
+      }
     }
 
     return NextResponse.json({

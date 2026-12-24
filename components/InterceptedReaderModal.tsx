@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useCallback, ComponentProps, useMemo } from "react";
 import ReaderModal from "@/components/ReaderModal";
 import { useReadingTracker } from "@/hooks/useReadingTracker";
@@ -22,14 +22,17 @@ export default function InterceptedReaderModal({
   nextId,
 }: InterceptedReaderModalProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const fromSource = searchParams.get("from"); // "bookmarks" | "history" | null
+  const fromSource = searchParams.get("from"); // "bookmarks" | "history" | "series" | null
+  const isLibrarySource =
+    fromSource === "bookmarks" || fromSource === "history";
 
   const { bookmarks, history } = useReadingTracker();
 
   // Snapshot thứ tự lúc vừa mở từ Library
   useEffect(() => {
-    if (!fromSource) {
+    if (!isLibrarySource || !fromSource) {
       sessionStorage.removeItem(QUEUE_STORAGE_KEY);
       return;
     }
@@ -44,11 +47,11 @@ export default function InterceptedReaderModal({
         );
       }
     }
-  }, [fromSource, bookmarks, history]);
+  }, [isLibrarySource, fromSource, bookmarks, history]);
 
   // Lấy danh sách duyệt ưu tiên
   const activeList: (BookmarkItem | ReadingHistoryItem)[] = useMemo(() => {
-    if (!fromSource) return [];
+    if (!isLibrarySource || !fromSource) return [];
 
     if (typeof window !== "undefined") {
       try {
@@ -63,11 +66,11 @@ export default function InterceptedReaderModal({
     }
 
     return fromSource === "bookmarks" ? bookmarks : history;
-  }, [fromSource, bookmarks, history]);
+  }, [isLibrarySource, fromSource, bookmarks, history]);
 
   // Định vị bài Trước / Sau theo danh sách Library
   const libraryNav = useMemo(() => {
-    if (!fromSource || activeList.length === 0) return null;
+    if (!isLibrarySource || activeList.length === 0) return null;
 
     // 1. Ưu tiên khớp chính xác mã tweet bản dịch (tránh nhầm khi 2 bản dịch chung bài gốc)
     let currentIndex = post.transId
@@ -101,7 +104,7 @@ export default function InterceptedReaderModal({
       hasNext: Boolean(nextItem),
       hasPrev: Boolean(prevItem),
     };
-  }, [activeList, post.origId, post.id, post.transId, fromSource]);
+  }, [activeList, post.origId, post.id, post.transId, isLibrarySource]);
 
   const cleanNavQueryStr = useMemo(() => {
     const params = new URLSearchParams(searchParams.toString());
@@ -118,7 +121,7 @@ export default function InterceptedReaderModal({
   }, [router]);
 
   const handleNext = useCallback(() => {
-    if (fromSource && libraryNav?.nextItem) {
+    if (isLibrarySource && fromSource && libraryNav?.nextItem) {
       const targetItem = libraryNav.nextItem;
       const targetOrigId = targetItem.origId || targetItem.tweetId;
       const params = new URLSearchParams(searchParams.toString());
@@ -134,10 +137,10 @@ export default function InterceptedReaderModal({
     if (nextId) {
       router.replace(`/post/${nextId}${cleanNavQueryStr}`, { scroll: false });
     }
-  }, [fromSource, libraryNav, nextId, cleanNavQueryStr, router, searchParams]);
+  }, [isLibrarySource, fromSource, libraryNav, nextId, cleanNavQueryStr, router, searchParams]);
 
   const handlePrev = useCallback(() => {
-    if (fromSource && libraryNav?.prevItem) {
+    if (isLibrarySource && fromSource && libraryNav?.prevItem) {
       const targetItem = libraryNav.prevItem;
       const targetOrigId = targetItem.origId || targetItem.tweetId;
       const params = new URLSearchParams(searchParams.toString());
@@ -153,14 +156,19 @@ export default function InterceptedReaderModal({
     if (prevId) {
       router.replace(`/post/${prevId}${cleanNavQueryStr}`, { scroll: false });
     }
-  }, [fromSource, libraryNav, prevId, cleanNavQueryStr, router, searchParams]);
+  }, [isLibrarySource, fromSource, libraryNav, prevId, cleanNavQueryStr, router, searchParams]);
 
-  const hasNextPost = fromSource
+  const hasNextPost = isLibrarySource
     ? Boolean(libraryNav?.hasNext)
     : Boolean(nextId);
-  const hasPrevPost = fromSource
+  const hasPrevPost = isLibrarySource
     ? Boolean(libraryNav?.hasPrev)
     : Boolean(prevId);
+
+  // Immediately unmount intercepted modal once soft navigation leaves /post/*
+  if (!pathname?.startsWith("/post/")) {
+    return null;
+  }
 
   return (
     <ReaderModal

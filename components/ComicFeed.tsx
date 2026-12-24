@@ -1,13 +1,15 @@
 import { unstable_cache } from "next/cache";
-import { PrismaClient, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import Pagination from "@/components/Pagination";
-import { getReaderFiles, type CubariData } from "@/lib/reader";
+import {
+  getReaderFiles,
+  toCubariCardSummary,
+  type CubariData,
+} from "@/lib/reader";
+import { buildFeedWhereClause } from "@/lib/get-post";
 import CubariGridCard from "./CubariGridCard";
 import TweetGridClient from "./TweetGridClient";
-
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
-const prisma = globalForPrisma.prisma || new PrismaClient();
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +20,7 @@ interface FilterQuery {
   artist: string;
   translator: string;
   sort: string;
+  type: string;
 }
 
 const getLatestChapterUpdate = (data: CubariData) =>
@@ -26,120 +29,42 @@ const getLatestChapterUpdate = (data: CubariData) =>
     return Number.isFinite(timestamp) ? Math.max(latest, timestamp) : latest;
   }, 0);
 
-const readerFiles = (await getReaderFiles()).sort(
-  (a, b) => getLatestChapterUpdate(b.data) - getLatestChapterUpdate(a.data),
-);
-
-const searchCubariFiles = (query: string) => {
-  if (!query || query.trim().length < 2) return readerFiles;
-  const lowerQuery = query.toLowerCase();
-  return readerFiles.filter((file) => {
-    return (
-      file.data.title.toLowerCase().includes(lowerQuery) ||
-      file.data.description.toLowerCase().includes(lowerQuery) ||
-      file.data.artist.toLowerCase().includes(lowerQuery) ||
-      file.data.author.toLowerCase().includes(lowerQuery)
+// Lazily fetched & cached ONLY when user actually enters mode=cubari (0ms overhead on main X Feed!)
+const getCachedCubariFiles = unstable_cache(
+  async () => {
+    const files = await getReaderFiles();
+    return [...files].sort(
+      (a, b) => getLatestChapterUpdate(b.data) - getLatestChapterUpdate(a.data),
     );
-  });
-};
+  },
+  ["cubari-reader-files-v1"],
+  { revalidate: 3600, tags: ["cubari-feed"] },
+);
 
 const getCachedPosts = (filter: FilterQuery) => {
   const cleanQuery = filter.q?.trim() || "";
-  const cacheKey = `posts-v3-${filter.page}-${cleanQuery}-${filter.tag}-${filter.artist}-${filter.translator}-${filter.sort}`;
+  const cacheKey = `posts-v6-${filter.page}-${cleanQuery}-${filter.tag}-${filter.artist}-${filter.translator}-${filter.sort}-${filter.type}`;
 
   return unstable_cache(
     async () => {
-      const where: Prisma.TranslatedPostWhereInput = {};
-      const originalPostWhere: Prisma.OriginalPostWhereInput = {};
+      const { filterWhere: where } = buildFeedWhereClause({
+        q: cleanQuery,
+        tag: filter.tag,
+        artist: filter.artist,
+        translator: filter.translator,
+        sort: filter.sort,
+        type: filter.type,
+      });
 
-      if (cleanQuery.length >= 2) {
-        where.OR = [
-          // 1. So khớp chính xác theo ID (CUID) hoặc Tweet ID
-          { id: cleanQuery },
-          { tweetId: cleanQuery },
-          { originalPostId: cleanQuery },
-          { originalPost: { id: cleanQuery } },
-          { originalPost: { tweetId: cleanQuery } },
-
-          // 2. Tìm theo nội dung tweet
-          { content: { contains: cleanQuery, mode: "insensitive" } },
-          {
-            originalPost: {
-              content: { contains: cleanQuery, mode: "insensitive" },
-            },
-          },
-
-          // 3. Tìm theo tên tác giả (Artist)
-          {
-            originalPost: {
-              artist: {
-                OR: [
-                  { name: { contains: cleanQuery, mode: "insensitive" } },
-                  { handle: { contains: cleanQuery, mode: "insensitive" } },
-                ],
-              },
-            },
-          },
-
-          // 4. Tìm theo người dịch (Translator)
-          {
-            translator: {
-              OR: [
-                { name: { contains: cleanQuery, mode: "insensitive" } },
-                { handle: { contains: cleanQuery, mode: "insensitive" } },
-              ],
-            },
-          },
-
-          // 5. Tìm theo tên Tag nhân vật
-          {
-            originalPost: {
-              tags: {
-                some: {
-                  tag: {
-                    name: { contains: cleanQuery, mode: "insensitive" },
-                  },
-                },
-              },
-            },
-          },
-        ];
-      }
-
-      if (filter.translator && filter.translator !== "all") {
-        where.translator = { handle: filter.translator };
-      }
-
-      if (filter.artist && filter.artist !== "all") {
-        originalPostWhere.artist = { handle: filter.artist };
-      }
-
-      // 🌟 LOGIC LỌC TAG (ĐÃ TÍCH HỢP UNTAGGED)
-      if (filter.tag && filter.tag !== "all") {
-        if (filter.tag === "untagged") {
-          originalPostWhere.tags = {
-            none: {
-              tag: {
-                slug: {
-                  not: "umamusume",
-                },
-              },
-            },
-          };
-        } else {
-          originalPostWhere.tags = { some: { tag: { slug: filter.tag } } };
-        }
-      }
-
-      if (Object.keys(originalPostWhere).length > 0) {
-        where.originalPost = originalPostWhere;
-      }
-
-      let orderBy: Prisma.TranslatedPostOrderByWithRelationInput = {
+      let orderBy:
+        | Prisma.TranslatedPostOrderByWithRelationInput
+        | Prisma.TranslatedPostOrderByWithRelationInput[] = {
         postedAt: "desc",
       };
 
-      if (filter.sort === "oldest") orderBy = { postedAt: "asc" };
+      if (filter.sort === "popular" || filter.sort === "trending") {
+        orderBy = [{ viewCount: "desc" }, { postedAt: "desc" }];
+      } else if (filter.sort === "oldest") orderBy = { postedAt: "asc" };
       else if (filter.sort === "orig_newest")
         orderBy = { originalPost: { postedAt: "desc" } };
       else if (filter.sort === "orig_oldest")
@@ -152,12 +77,52 @@ const getCachedPosts = (filter: FilterQuery) => {
           skip: (filter.page - 1) * PAGE_SIZE,
           take: PAGE_SIZE,
           orderBy,
-          include: {
-            translator: true,
+          select: {
+            id: true,
+            tweetId: true,
+            language: true,
+            postedAt: true,
+            mediaUrls: true,
+            viewCount: true,
+            translator: {
+              select: { handle: true },
+            },
+            childParts: {
+              orderBy: [{ partNumber: "asc" }, { postedAt: "asc" }],
+              select: {
+                mediaUrls: true,
+              },
+            },
             originalPost: {
-              include: {
-                artist: true,
-                tags: { include: { tag: true } },
+              select: {
+                id: true,
+                tweetId: true,
+                mediaUrls: true,
+                chapterLabel: true,
+                seriesOrder: true,
+                artist: {
+                  select: { name: true, handle: true },
+                },
+                tags: {
+                  select: {
+                    tag: {
+                      select: {
+                        id: true,
+                        name: true,
+                        slug: true,
+                        jpName: true,
+                        category: true,
+                        colorCode: true,
+                      },
+                    },
+                  },
+                },
+                series: {
+                  select: {
+                    title: true,
+                    slug: true,
+                  },
+                },
               },
             },
           },
@@ -178,6 +143,7 @@ interface ComicFeedProps {
   artist?: string;
   translator?: string;
   sort?: string;
+  type?: string;
   mode?: string;
 }
 
@@ -188,6 +154,7 @@ export default async function ComicFeed({
   artist,
   translator,
   sort,
+  type,
   mode,
 }: ComicFeedProps) {
   const currentPage = Number(page) || 1;
@@ -196,31 +163,58 @@ export default async function ComicFeed({
   const artistHandle = artist || "";
   const translatorHandle = translator || "";
   const sortOption = sort || "newest";
+  const typeOption = type || "all";
   const modeOption = mode || "twitter";
 
-  const { totalCount, posts } = await getCachedPosts({
-    page: currentPage,
-    q: searchQuery,
-    tag: tagSlug,
-    artist: artistHandle,
-    translator: translatorHandle,
-    sort: sortOption,
-  });
-
-  const totalPagesCubari = Math.ceil(
-    searchCubariFiles(searchQuery).length / PAGE_SIZE,
-  );
-
-  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
-
+  // 1. Cubari mode: skip PostgreSQL queries completely and fetch only cached GitHub Cubari list
   if (modeOption === "cubari") {
+    const readerFiles = await getCachedCubariFiles();
+    const lowerQuery = searchQuery.trim().toLowerCase();
+    const cubariMatches =
+      lowerQuery.length >= 2
+        ? readerFiles.filter(
+            (file) =>
+              file.data.title.toLowerCase().includes(lowerQuery) ||
+              file.data.description.toLowerCase().includes(lowerQuery) ||
+              file.data.artist.toLowerCase().includes(lowerQuery) ||
+              file.data.author.toLowerCase().includes(lowerQuery),
+          )
+        : readerFiles;
+
+    const totalPagesCubari = Math.ceil(cubariMatches.length / PAGE_SIZE);
+    const startIdx =
+      cubariMatches.length > 0 ? (currentPage - 1) * PAGE_SIZE + 1 : 0;
+    const endIdx = Math.min(currentPage * PAGE_SIZE, cubariMatches.length);
+    const pagedCubari = cubariMatches.slice(
+      (currentPage - 1) * PAGE_SIZE,
+      currentPage * PAGE_SIZE,
+    );
+
     return (
       <>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 px-1 text-xs text-[#7a93a8]">
+          <span>
+            Showing{" "}
+            <strong className="text-white">
+              {startIdx}–{endIdx}
+            </strong>{" "}
+            of{" "}
+            <strong className="text-white">
+              {cubariMatches.length.toLocaleString()}
+            </strong>{" "}
+            Cubari series
+          </span>
+          {totalPagesCubari > 1 && (
+            <span className="font-semibold text-[#647b93]">
+              Page {currentPage} / {totalPagesCubari}
+            </span>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5 items-start">
-          {searchCubariFiles(searchQuery).map((entry, index) => (
+          {pagedCubari.map((entry, index) => (
             <CubariGridCard
               key={entry.id}
-              data={entry.data}
+              data={toCubariCardSummary(entry.data)}
               link={entry.cubariLink}
               priority={index < 4}
             />
@@ -231,33 +225,90 @@ export default async function ComicFeed({
     );
   }
 
+  // 2. Twitter / X Feed mode: zero GitHub calls!
+  const { totalCount, posts } = await getCachedPosts({
+    page: currentPage,
+    q: searchQuery,
+    tag: tagSlug,
+    artist: artistHandle,
+    translator: translatorHandle,
+    sort: sortOption,
+    type: typeOption,
+  });
+
+  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
+
   if (posts.length === 0) {
     return (
-      <div className="text-center py-20 bg-[#151f2e] rounded-xl border border-[#1e2d42]">
-        <p className="text-lg text-[#8ba0b2]">No translated manga found.</p>
+      <div className="text-center py-20 bg-[#151f2e] rounded-2xl border border-[#1e2d42]">
+        <p className="text-lg font-bold text-[#8ba0b2]">
+          No translated comics matched your filters.
+        </p>
         <p className="text-sm text-[#5a6f82] mt-1">
-          Try resetting or adjusting the filters.
+          Try removing a character filter or switching comic format back to All.
         </p>
       </div>
     );
   }
 
-  const formattedPosts = posts.map((post) => ({
-    id: post.id,
-    origId: post.originalPost.id,
-    origTweetId: post.originalPost.tweetId,
-    transId: post.tweetId,
-    artistName: post.originalPost.artist.name,
-    translatorName: post.translator.handle,
-    language: post.language,
-    tags: post.originalPost.tags.map((pt) => pt.tag),
-    postedAt: post.postedAt,
-    origMediaUrls: post.originalPost.mediaUrls,
-    transMediaUrls: post.mediaUrls,
-  }));
+  const formattedPosts = posts.map((post) => {
+    const childMedia = post.childParts.flatMap((cp) => cp.mediaUrls);
+    const stitchedTransMedia = [...post.mediaUrls, ...childMedia];
+    const partsCount = 1 + post.childParts.length;
+
+    return {
+      id: post.id,
+      origId: post.originalPost.id,
+      origTweetId: post.originalPost.tweetId,
+      transId: post.tweetId,
+      artistName: post.originalPost.artist.name,
+      artistHandle: post.originalPost.artist.handle,
+      translatorName: post.translator.handle,
+      language: post.language,
+      viewCount: post.viewCount ?? 0,
+      tags: post.originalPost.tags
+        .map((pt) => pt.tag)
+        .sort((a, b) => {
+          const aIsChar = a.category === "CHARACTER" ? 0 : 1;
+          const bIsChar = b.category === "CHARACTER" ? 0 : 1;
+          return aIsChar - bIsChar;
+        }),
+      postedAt: post.postedAt,
+      // Only send cover image for Grid cards (full arrays are loaded in Reader)
+      origMediaUrls: post.originalPost.mediaUrls.slice(0, 1),
+      transMediaUrls: stitchedTransMedia,
+      partsCount,
+      seriesTitle: post.originalPost.series?.title || null,
+      seriesSlug: post.originalPost.series?.slug || null,
+      chapterLabel:
+        post.originalPost.chapterLabel ||
+        (post.originalPost.seriesOrder
+          ? `Ch. ${post.originalPost.seriesOrder}`
+          : null),
+    };
+  });
+
+  const startItem = (currentPage - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(currentPage * PAGE_SIZE, totalCount);
 
   return (
     <>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 px-1 text-xs text-[#7a93a8]">
+        <span>
+          Showing{" "}
+          <strong className="text-white">
+            {startItem.toLocaleString()}–{endItem.toLocaleString()}
+          </strong>{" "}
+          of{" "}
+          <strong className="text-white">{totalCount.toLocaleString()}</strong>{" "}
+          translated comics
+        </span>
+        {totalPages > 1 && (
+          <span className="font-semibold text-[#647b93]">
+            Page {currentPage} / {totalPages}
+          </span>
+        )}
+      </div>
       <TweetGridClient
         posts={formattedPosts}
         currentPage={currentPage}
