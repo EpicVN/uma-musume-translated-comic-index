@@ -29,17 +29,14 @@ const getLatestChapterUpdate = (data: CubariData) =>
     return Number.isFinite(timestamp) ? Math.max(latest, timestamp) : latest;
   }, 0);
 
-// Lazily fetched & cached ONLY when user actually enters mode=cubari (0ms overhead on main X Feed!)
-const getCachedCubariFiles = unstable_cache(
-  async () => {
-    const files = await getReaderFiles();
-    return [...files].sort(
-      (a, b) => getLatestChapterUpdate(b.data) - getLatestChapterUpdate(a.data),
-    );
-  },
-  ["cubari-reader-files-v1"],
-  { revalidate: 3600, tags: ["cubari-feed"] },
-);
+// Lazily fetched ONLY when user actually enters mode=cubari (0ms overhead on main X Feed;
+// safe 30m TTL + Render rate-limit fallback handled directly inside getReaderFiles()!)
+async function getSortedCubariFiles() {
+  const files = await getReaderFiles();
+  return [...files].sort(
+    (a, b) => getLatestChapterUpdate(b.data) - getLatestChapterUpdate(a.data),
+  );
+}
 
 const getCachedPosts = (filter: FilterQuery) => {
   const cleanQuery = filter.q?.trim() || "";
@@ -168,7 +165,7 @@ export default async function ComicFeed({
 
   // 1. Cubari mode: skip PostgreSQL queries completely and fetch only cached GitHub Cubari list
   if (modeOption === "cubari") {
-    const readerFiles = await getCachedCubariFiles();
+    const readerFiles = await getSortedCubariFiles();
     const lowerQuery = searchQuery.trim().toLowerCase();
     const cubariMatches =
       lowerQuery.length >= 2

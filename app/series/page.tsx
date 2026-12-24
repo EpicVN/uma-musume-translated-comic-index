@@ -157,12 +157,6 @@ const getCachedDbSeries = unstable_cache(
   { revalidate: 300, tags: ["series-hub"] },
 );
 
-const getCachedCubariFiles = unstable_cache(
-  async () => getReaderFiles(),
-  ["series-cubari-files-v1"],
-  { revalidate: 3600 },
-);
-
 interface PageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
@@ -181,7 +175,7 @@ export default async function SeriesHubPage(props: PageProps) {
 
   const [dbSeries, cubariFiles] = await Promise.all([
     getCachedDbSeries(),
-    getCachedCubariFiles(),
+    getReaderFiles(),
   ]);
 
   // Build unique character filter options across all DB series (with server-resolved portraits)
