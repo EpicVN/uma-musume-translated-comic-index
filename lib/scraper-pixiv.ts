@@ -26,7 +26,10 @@ export interface PixivScrapedData {
  *         https://www.pixiv.net/en/artworks/123456
  */
 export function extractPixivId(url: string): string | null {
-  const match = url.match(/artworks\/(\d+)/i) || url.match(/illust_id=(\d+)/i);
+  const match =
+    url.match(/artworks\/(\d+)/i) ||
+    url.match(/illust_id=(\d+)/i) ||
+    url.match(/pixiv\.net\/i\/(\d+)/i);
   return match ? match[1] : null;
 }
 
@@ -43,18 +46,19 @@ export async function scrapePixivMetadata(
   try {
     const headers: Record<string, string> = {
       "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
       Referer: `https://www.pixiv.net/artworks/${illustId}`,
     };
 
-    if (cookiePhpsessid) {
-      headers["Cookie"] = `PHPSESSID=${cookiePhpsessid}`;
+    const resolvedCookie = cookiePhpsessid || process.env.PIXIV_PHPSESSID?.trim();
+    if (resolvedCookie) {
+      headers["Cookie"] = `PHPSESSID=${resolvedCookie}`;
     }
 
     // 1. Lấy thông tin chung của tác phẩm & tác giả
     const mainRes = await fetch(
       `https://www.pixiv.net/ajax/illust/${illustId}?lang=en`,
-      { headers },
+      { headers, signal: AbortSignal.timeout(10000) },
     );
 
     if (!mainRes.ok) {
@@ -74,27 +78,30 @@ export async function scrapePixivMetadata(
     const pageCount: number = body.pageCount || 1;
     const originalPhotos: string[] = [];
 
-    // 2. Lấy link ảnh gốc
-    if (pageCount === 1) {
-      // 1 ảnh duy nhất
-      if (body.urls?.original) {
-        originalPhotos.push(body.urls.original);
-      }
+    // 2. Lấy link ảnh gốc (fallback sang /pages nếu urls.original bị null)
+    const singleUrl =
+      body.urls?.original || body.urls?.regular || body.urls?.small || null;
+    if (pageCount === 1 && singleUrl) {
+      originalPhotos.push(singleUrl);
     } else {
-      // Manga / Bộ tranh nhiều trang -> gọi endpoint /pages
       const pagesRes = await fetch(
         `https://www.pixiv.net/ajax/illust/${illustId}/pages?lang=en`,
-        { headers },
+        { headers, signal: AbortSignal.timeout(10000) },
       );
       if (pagesRes.ok) {
         const pagesJson = await pagesRes.json();
         if (!pagesJson.error && Array.isArray(pagesJson.body)) {
           for (const p of pagesJson.body) {
-            if (p.urls?.original) {
-              originalPhotos.push(p.urls.original);
+            const pageUrl =
+              p.urls?.original || p.urls?.regular || p.urls?.small;
+            if (pageUrl) {
+              originalPhotos.push(pageUrl);
             }
           }
         }
+      }
+      if (originalPhotos.length === 0 && singleUrl) {
+        originalPhotos.push(singleUrl);
       }
     }
 

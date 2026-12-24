@@ -264,62 +264,103 @@ export async function scrapeSinglePost(
   // --- CASE A: PIXIV SOURCE ---
   if (originalPixivUrl) {
     const pixivData = await scrapePixivMetadata(originalPixivUrl);
-    if (!pixivData || pixivData.mediaUrls.length === 0) {
-      throw new Error(`Failed to fetch Pixiv illustration metadata.`);
+
+    if (pixivData) {
+      if (
+        isInBlacklistSet(blacklist.artists, pixivData.artistAccount) ||
+        isInBlacklistSet(blacklist.artists, pixivData.artistName)
+      ) {
+        throw new Error(
+          `[Blacklist - Pixiv] Artist [${pixivData.artistName}] is blacklisted.`,
+        );
+      }
+
+      finalArtistName = pixivData.artistName;
+      finalArtistHandle = `@${pixivData.artistAccount}`;
+      resolvedSourceType = "PIXIV";
+      resolvedSourceUrl = originalPixivUrl;
+
+      const artist = await prisma.creator.upsert({
+        where: { handle: finalArtistHandle },
+        update: {
+          name: pixivData.artistName,
+          profileUrl: pixivData.profileUrl,
+        },
+        create: {
+          handle: finalArtistHandle,
+          name: pixivData.artistName,
+          profileUrl: pixivData.profileUrl,
+          role: "ARTIST",
+        },
+      });
+
+      const pixivUniqueId = `pixiv-${pixivData.illustId}`;
+      const origPost = await prisma.originalPost.upsert({
+        where: { tweetId: pixivUniqueId },
+        update: {
+          content: pixivData.title || "",
+          ...(pixivData.mediaUrls.length > 0
+            ? {
+                mediaUrls: pixivData.mediaUrls,
+                mediaCount: pixivData.mediaUrls.length,
+              }
+            : {}),
+          artistId: artist.id,
+        },
+        create: {
+          tweetId: pixivUniqueId,
+          tweetUrl: originalPixivUrl,
+          postedAt: new Date(pixivData.postedAt),
+          content: pixivData.title || "",
+          mediaUrls: pixivData.mediaUrls,
+          mediaCount: pixivData.mediaUrls.length || pixivData.pageCount || 1,
+          artistId: artist.id,
+        },
+      });
+
+      originalPostId = origPost.id;
+      pixivSeriesNav = pixivData.seriesNavData;
+      const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
+      await autoTagPost(prisma, origPost.id, combinedText);
+    } else {
+      // Pixiv blocked or private artwork: still link the Pixiv URL so the translated comic indexes cleanly!
+      const fallbackPixivId = extractPixivId(originalPixivUrl);
+      const unknownArtist = await prisma.creator.upsert({
+        where: { handle: "@unknown" },
+        update: {},
+        create: {
+          handle: "@unknown",
+          name: "Unknown Artist",
+          profileUrl: "https://x.com",
+          role: "ARTIST",
+        },
+      });
+
+      const origPost = await prisma.originalPost.upsert({
+        where: {
+          tweetId: fallbackPixivId
+            ? `pixiv-${fallbackPixivId}`
+            : `unknown-${transTweetId}`,
+        },
+        update: { tweetUrl: originalPixivUrl },
+        create: {
+          tweetId: fallbackPixivId
+            ? `pixiv-${fallbackPixivId}`
+            : `unknown-${transTweetId}`,
+          tweetUrl: originalPixivUrl,
+          postedAt: transData.postedAt ? new Date(transData.postedAt) : new Date(),
+          content: transData.text || "",
+          mediaUrls: [],
+          mediaCount: 1,
+          artistId: unknownArtist.id,
+        },
+      });
+
+      resolvedSourceType = "PIXIV";
+      resolvedSourceUrl = originalPixivUrl;
+      originalPostId = origPost.id;
+      await autoTagPost(prisma, origPost.id, transData.text || "");
     }
-
-    if (
-      isInBlacklistSet(blacklist.artists, pixivData.artistAccount) ||
-      isInBlacklistSet(blacklist.artists, pixivData.artistName)
-    ) {
-      throw new Error(
-        `[Blacklist - Pixiv] Artist [${pixivData.artistName}] is blacklisted.`,
-      );
-    }
-
-    finalArtistName = pixivData.artistName;
-    finalArtistHandle = `@${pixivData.artistAccount}`;
-    resolvedSourceType = "PIXIV";
-    resolvedSourceUrl = originalPixivUrl;
-
-    const artist = await prisma.creator.upsert({
-      where: { handle: finalArtistHandle },
-      update: {
-        name: pixivData.artistName,
-        profileUrl: pixivData.profileUrl,
-      },
-      create: {
-        handle: finalArtistHandle,
-        name: pixivData.artistName,
-        profileUrl: pixivData.profileUrl,
-        role: "ARTIST",
-      },
-    });
-
-    const pixivUniqueId = `pixiv-${pixivData.illustId}`;
-    const origPost = await prisma.originalPost.upsert({
-      where: { tweetId: pixivUniqueId },
-      update: {
-        content: pixivData.title || "",
-        mediaUrls: pixivData.mediaUrls,
-        mediaCount: pixivData.mediaUrls.length,
-        artistId: artist.id,
-      },
-      create: {
-        tweetId: pixivUniqueId,
-        tweetUrl: originalPixivUrl,
-        postedAt: new Date(pixivData.postedAt),
-        content: pixivData.title || "",
-        mediaUrls: pixivData.mediaUrls,
-        mediaCount: pixivData.mediaUrls.length,
-        artistId: artist.id,
-      },
-    });
-
-    originalPostId = origPost.id;
-    pixivSeriesNav = pixivData.seriesNavData;
-    const combinedText = `${transData.text || ""} ${pixivData.title || ""} ${pixivData.caption || ""}`;
-    await autoTagPost(prisma, origPost.id, combinedText);
   }
 
   // --- CASE B: TWITTER SOURCE ---
