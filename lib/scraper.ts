@@ -16,7 +16,7 @@ export interface TweetData {
 }
 
 const EXCLUDED_LANG_KEYWORDS = [
-  // Spanish keywords & phrases
+  // Spanish keywords & phrases (avoid bare "spanish" which matches EN dialogue like "Spanish guitar")
   "traducción al español",
   "traduccion al español",
   "traducción al espanol",
@@ -25,23 +25,25 @@ const EXCLUDED_LANG_KEYWORDS = [
   "traduccion",
   "español",
   "espanol",
-  "spanish",
-  // Japanese text specifically indicating Spanish
+  "spanish tl",
+  "spanish trans",
+  "spanish translation",
+  "spanish version",
+  "in spanish",
   "スペイン訳版",
   "スペイン訳",
 
-  // Indonesian keywords & phrases
+  // Indonesian keywords & phrases (avoid bare "indonesia"/"bahasa" false positives)
   "indonesian translation",
   "indonesian trans",
+  "indonesian tl",
+  "indo tl",
+  "indo trans",
   "terjemahan indonesia",
   "terjemahan bahasa",
   "terjemahan",
   "bahasa indonesia",
-  "bahasa",
-  "indonesia",
-  "indonesian",
-  "IDTL",
-  // Japanese text specifically indicating Indonesian
+  "#idtl",
   "インドネシア語翻訳",
   "インドネシア語訳",
   "インドネシア訳",
@@ -52,15 +54,32 @@ const EXCLUDED_LANG_KEYWORDS = [
   "traducao",
   "português",
   "portugues",
-  "traduction",
+  "traduction française",
+  "traduction fr",
 
-  // other games
+  // Other games / franchises (avoid bare "Kaguya" which matches Princess Kaguya folktale)
+  "fate grand order",
+  "fate/grand order",
   "#gakumas",
+  "gakumas",
   "学マス",
-  "Kaguya",
-  "Blue Archive",
-  "Arknights",
+  "kaguya-sama",
+  "#kaguyasama",
+  "かぐや様は告らせたい",
+  "blue archive",
+  "ブルーアーカイブ",
+  "ブルアカ",
+  "arknights",
 ];
+
+export function hasExcludedLanguageKeyword(text?: string | null): boolean {
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  if (EXCLUDED_LANG_KEYWORDS.some((kw) => lower.includes(kw.toLowerCase()))) {
+    return true;
+  }
+  return /\bidtl\b/i.test(text);
+}
 
 export async function scrapeTweetMetadata(
   tweetUrl: string,
@@ -88,12 +107,8 @@ export async function scrapeTweetMetadata(
 
     // CHỈ áp dụng bộ lọc ngôn ngữ cho bài dịch
     if (isTranslationPost) {
-      // 1. Kiểm tra từ khóa Blacklist (Tây Ban Nha, Indo, Bồ Đào Nha,...)
-      const isBlacklisted = EXCLUDED_LANG_KEYWORDS.some((kw) =>
-        tweetText.includes(kw.toLowerCase()),
-      );
-
-      if (isBlacklisted) {
+      // 1. Kiểm tra từ khóa Blacklist (Tây Ban Nha, Indo, Bồ Đào Nha, game khác...)
+      if (hasExcludedLanguageKeyword(tweetText)) {
         console.log(`🚫 [Chặn Blacklist] Tweet ${tweetId} chứa từ khóa Non-EN`);
         return null;
       }

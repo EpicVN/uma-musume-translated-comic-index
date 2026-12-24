@@ -126,8 +126,9 @@ export function shouldCheckTopDownSelfReplies(
   text: string | undefined | null,
   imageCount: number,
 ): boolean {
-  // X now allows up to 20 images per tweet; only auto-trigger Top-Down browser lookup by image count when hitting the cap
-  if (imageCount >= 20) return true;
+  // Standard X composer caps tweets at 4 images (and long-form posts at 20), so hitting either cap
+  // is a strong indicator of self-reply Part 2/3 continuations even when captions omit "(1/2)".
+  if (imageCount === 4 || imageCount >= 20) return true;
   const signal = extractExplicitPartSignal(text);
   if (signal.part === 1 && (signal.total || 0) >= 2) return true;
   return signal.hasContinuationCue;

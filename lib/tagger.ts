@@ -1,5 +1,6 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, TagCategory } from "@prisma/client";
 import charactersData from "../config/characters.json";
+import themesData from "../config/themes.json";
 
 export interface UmaCharacter {
   slug: string;
@@ -8,7 +9,18 @@ export interface UmaCharacter {
   aliases?: string[];
 }
 
+export interface ThemeTagDef {
+  slug: string;
+  name: string;
+  jp: string;
+  category: "THEME" | "EVENT";
+  emoji: string;
+  colorCode: string;
+  keywords: string[];
+}
+
 export const CHARACTER_DICTIONARY: UmaCharacter[] = charactersData;
+export const THEME_DICTIONARY: ThemeTagDef[] = themesData as ThemeTagDef[];
 
 function escapeRegExp(string: string): string {
   return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65,16 +77,77 @@ export function matchCharacters(
   return matchedChars;
 }
 
+// Pure matcher for curated THEME & EVENT tags (UmaYome, Trainer x Uma, Christmas, 4-Koma, ...)
+export function matchThemes(
+  fullText: string,
+  dictionary: ThemeTagDef[] = THEME_DICTIONARY,
+): ThemeTagDef[] {
+  if (!fullText) return [];
+
+  // Strip URLs & @handles so handles like "@santa_art" or URLs don't trigger false theme tags
+  const cleanedText = fullText
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/@[a-z0-9_]+/gi, " ");
+
+  const matched: ThemeTagDef[] = [];
+
+  for (const theme of dictionary) {
+    let isMatched = false;
+
+    if (theme.jp && cleanedText.includes(theme.jp)) {
+      isMatched = true;
+    }
+
+    if (!isMatched) {
+      for (const kw of theme.keywords) {
+        if (kw && matchWordBoundary(cleanedText, kw)) {
+          isMatched = true;
+          break;
+        }
+      }
+    }
+
+    if (isMatched) {
+      matched.push(theme);
+    }
+  }
+
+  return matched;
+}
+
 export async function autoTagPost(
   prisma: PrismaClient,
   postId: string,
   fullText: string,
 ) {
   const matchedChars = matchCharacters(fullText);
-  if (matchedChars.length === 0) return;
+  const matchedThemes = matchThemes(fullText);
+  if (matchedChars.length === 0 && matchedThemes.length === 0) return;
 
-  const slugs = matchedChars.map((c) => c.slug);
-  const names = matchedChars.map((c) => c.name);
+  const desiredTags: {
+    slug: string;
+    name: string;
+    jpName: string | null;
+    category: TagCategory;
+    colorCode?: string;
+  }[] = [
+    ...matchedChars.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      jpName: c.jp || null,
+      category: "CHARACTER" as TagCategory,
+    })),
+    ...matchedThemes.map((t) => ({
+      slug: t.slug,
+      name: t.name,
+      jpName: t.jp || null,
+      category: t.category as TagCategory,
+      colorCode: t.colorCode,
+    })),
+  ];
+
+  const slugs = desiredTags.map((t) => t.slug);
+  const names = desiredTags.map((t) => t.name);
 
   // 1. Lấy toàn bộ tag đã tồn tại trong 1 query duy nhất
   let existingTags = await prisma.tag.findMany({
@@ -88,17 +161,18 @@ export async function autoTagPost(
   const existingNames = new Set(existingTags.map((t) => t.name));
 
   // 2. Chỉ tạo mới những tag chưa có (bỏ qua nếu trùng unique)
-  const missingChars = matchedChars.filter(
-    (c) => !existingSlugs.has(c.slug) && !existingNames.has(c.name),
+  const missingTags = desiredTags.filter(
+    (t) => !existingSlugs.has(t.slug) && !existingNames.has(t.name),
   );
 
-  if (missingChars.length > 0) {
+  if (missingTags.length > 0) {
     await prisma.tag.createMany({
-      data: missingChars.map((char) => ({
-        slug: char.slug,
-        name: char.name,
-        jpName: char.jp,
-        category: "CHARACTER",
+      data: missingTags.map((t) => ({
+        slug: t.slug,
+        name: t.name,
+        jpName: t.jpName,
+        category: t.category,
+        ...(t.colorCode ? { colorCode: t.colorCode } : {}),
       })),
       skipDuplicates: true,
     });

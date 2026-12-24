@@ -3,67 +3,119 @@ import { prisma } from "@/lib/prisma";
 import { scrapeTweetData } from "@/lib/api-twitter-scraper";
 import { scrapePixivMetadata, extractPixivId } from "@/lib/scraper-pixiv";
 import { autoTagPost } from "@/lib/tagger";
+import { hasExcludedLanguageKeyword } from "@/lib/scraper";
 import { resolveTranslatedThreadParent } from "@/lib/thread-linker";
 import { autoAssignSeriesForPost } from "@/lib/series-detector";
 import type { PixivSeriesNavData } from "@/lib/scraper-pixiv";
 
 // ============================================================================
-// BLACKLIST & EXCLUSION RULES
+// DYNAMIC DB BLACKLIST & EXCLUSION RULES (Synced with BlacklistedAccount table)
 // ============================================================================
-const STATIC_BLACKLISTED_ARTISTS: string[] = [
-  "to_zaemon",
-  "toxic_artist_handle",
-];
+const BLACKLIST_CACHE_TTL_MS = 30 * 1000;
+let cachedBlacklist: {
+  artists: Set<string>;
+  translators: Set<string>;
+  expiresAt: number;
+} | null = null;
 
-const BLACKLISTED_ARTISTS = new Set(
-  STATIC_BLACKLISTED_ARTISTS.map((h) =>
-    h.replace(/^@/, "").trim().toLowerCase(),
-  ).filter(Boolean),
-);
-
-function isArtistBlacklisted(identifier?: string | null): boolean {
-  if (!identifier) return false;
-  const clean = identifier.replace(/^@/, "").trim().toLowerCase();
-  return BLACKLISTED_ARTISTS.has(clean);
+function normalizeHandle(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\//i, "")
+    .split(/[/?#]/)[0]
+    .replace(/^@/, "")
+    .trim()
+    .toLowerCase();
 }
 
-function containsBlacklistedArtist(text?: string | null): boolean {
-  if (!text) return false;
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function getBlacklistSets(): Promise<{
+  artists: Set<string>;
+  translators: Set<string>;
+}> {
+  const now = Date.now();
+  if (cachedBlacklist && cachedBlacklist.expiresAt > now) {
+    return {
+      artists: cachedBlacklist.artists,
+      translators: cachedBlacklist.translators,
+    };
+  }
+
+  const artists = new Set<string>();
+  const translators = new Set<string>();
+
+  try {
+    const records = await prisma.blacklistedAccount.findMany({
+      select: { handle: true, type: true },
+    });
+    for (const item of records) {
+      const clean = normalizeHandle(item.handle);
+      if (!clean) continue;
+      if (item.type === "ARTIST" || item.type === "ALL") {
+        artists.add(clean);
+      }
+      if (item.type === "TRANSLATOR" || item.type === "ALL") {
+        translators.add(clean);
+      }
+    }
+    cachedBlacklist = {
+      artists,
+      translators,
+      expiresAt: now + BLACKLIST_CACHE_TTL_MS,
+    };
+  } catch (err) {
+    console.warn("[scrape-single-api] Failed to load DB blacklist:", err);
+    if (cachedBlacklist) {
+      return {
+        artists: cachedBlacklist.artists,
+        translators: cachedBlacklist.translators,
+      };
+    }
+  }
+
+  return { artists, translators };
+}
+
+function isInBlacklistSet(
+  set: Set<string>,
+  identifier?: string | null,
+): boolean {
+  if (!identifier || set.size === 0) return false;
+  return set.has(normalizeHandle(identifier));
+}
+
+function containsBlacklistedArtist(
+  artistSet: Set<string>,
+  text?: string | null,
+): boolean {
+  if (!text || artistSet.size === 0) return false;
   const lower = text.toLowerCase();
-  for (const handle of BLACKLISTED_ARTISTS) {
-    if (lower.includes(handle)) {
+  for (const handle of artistSet) {
+    const pattern = new RegExp(
+      `(?:^|[^a-z0-9_])${escapeRegExp(handle)}(?:$|[^a-z0-9_])`,
+      "i",
+    );
+    if (pattern.test(lower)) {
       return true;
     }
   }
   return false;
 }
 
-const EXCLUDED_LANG_KEYWORDS = [
-  "traducción al español",
-  "traduccion al español",
-  "español",
-  "espanol",
-  "spanish",
-  "terjemahan indonesia",
-  "bahasa indonesia",
-  "indonesian",
-  "fate grand order",
-  "blue archive",
-  "ブルアカ",
-];
-
 function isExcludedLanguage(text?: string | null): boolean {
-  if (!text) return false;
-  const lower = text.toLowerCase();
-  return EXCLUDED_LANG_KEYWORDS.some((kw) => lower.includes(kw.toLowerCase()));
+  return hasExcludedLanguageKeyword(text);
 }
 
 function extractOriginalPixivUrl(text?: string | null): string | undefined {
   if (!text) return undefined;
   const match = text.match(
-    /https?:\/\/(?:www\.)?pixiv\.net\/(?:en\/)?(?:artworks\/\d+|member_illust\.php\?[^\s]*illust_id=\d+|i\/\d+)/i,
+    /https?:\/\/(?:www\.)?pixiv\.net\/(?:en\/)?(?:(?:users\/\d+\/)?artworks\/(\d+)|i\/(\d+)|member_illust\.php\?[^\s]*illust_id=(\d+))(?!\d|\.\.\.|…)/i,
   );
-  return match ? match[0] : undefined;
+  const illustId = match?.[1] || match?.[2] || match?.[3];
+  return illustId ? `https://www.pixiv.net/artworks/${illustId}` : undefined;
 }
 
 function extractOriginalTweetUrl(
@@ -121,20 +173,32 @@ export async function scrapeSinglePost(
     ? inputUrl
     : `https://x.com/i/status/${transTweetId}`;
 
-  // 1. Scrape translated post via lightweight API
-  const transData = await scrapeTweetData(transTweetUrl);
+  // 1. Scrape translated post via lightweight API + load live DB blacklist in parallel
+  const [transData, blacklist] = await Promise.all([
+    scrapeTweetData(transTweetUrl),
+    getBlacklistSets(),
+  ]);
   if (!transData || !transData.mediaUrls?.length) {
     throw new Error(`Failed to scrape translated tweet or post has no images.`);
   }
 
-  // 2. Language & Blacklist checks
+  // 2. Language & DB Blacklist checks
   if (isExcludedLanguage(transData.text || "")) {
     throw new Error(
       `[Blocked Language] Caption contains excluded non-Uma language keywords.`,
     );
   }
 
-  if (transData.text && containsBlacklistedArtist(transData.text)) {
+  if (isInBlacklistSet(blacklist.translators, transData.artistHandle)) {
+    throw new Error(
+      `[Blacklist - Translator] Translator @${normalizeHandle(transData.artistHandle || "")} is blacklisted.`,
+    );
+  }
+
+  if (
+    transData.text &&
+    containsBlacklistedArtist(blacklist.artists, transData.text)
+  ) {
     throw new Error(
       `[Blacklist - Text] Translated caption mentions a blacklisted artist.`,
     );
@@ -205,8 +269,8 @@ export async function scrapeSinglePost(
     }
 
     if (
-      isArtistBlacklisted(pixivData.artistAccount) ||
-      isArtistBlacklisted(pixivData.artistName)
+      isInBlacklistSet(blacklist.artists, pixivData.artistAccount) ||
+      isInBlacklistSet(blacklist.artists, pixivData.artistName)
     ) {
       throw new Error(
         `[Blacklist - Pixiv] Artist [${pixivData.artistName}] is blacklisted.`,
@@ -221,7 +285,6 @@ export async function scrapeSinglePost(
     const artist = await prisma.creator.upsert({
       where: { handle: finalArtistHandle },
       update: {
-        role: "ARTIST",
         name: pixivData.artistName,
         profileUrl: pixivData.profileUrl,
       },
@@ -265,7 +328,11 @@ export async function scrapeSinglePost(
       /(?:twitter\.com|x\.com)\/([a-zA-Z0-9_]+)\/status/i,
     );
     const urlHandle = urlHandleMatch ? urlHandleMatch[1].toLowerCase() : "";
-    if (urlHandle && urlHandle !== "i" && isArtistBlacklisted(urlHandle)) {
+    if (
+      urlHandle &&
+      urlHandle !== "i" &&
+      isInBlacklistSet(blacklist.artists, urlHandle)
+    ) {
       throw new Error(
         `[Blacklist - URL] Quote URL points to blacklisted artist: @${urlHandle}`,
       );
@@ -288,8 +355,8 @@ export async function scrapeSinglePost(
         : `@${origData.artistHandle || "unknown"}`;
 
       if (
-        isArtistBlacklisted(artistHandle) ||
-        isArtistBlacklisted(origData.artistName)
+        isInBlacklistSet(blacklist.artists, artistHandle) ||
+        isInBlacklistSet(blacklist.artists, origData.artistName)
       ) {
         throw new Error(
           `[Blacklist - Artist] Original creator [${artistHandle}] is blacklisted.`,
@@ -304,7 +371,6 @@ export async function scrapeSinglePost(
       const artist = await prisma.creator.upsert({
         where: { handle: artistHandle },
         update: {
-          role: "ARTIST",
           name: finalArtistName,
           profileUrl: `https://x.com/${artistHandle.replace("@", "")}`,
         },

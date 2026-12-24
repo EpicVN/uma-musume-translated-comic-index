@@ -1,5 +1,9 @@
 import { PrismaClient } from "@prisma/client";
-import { scrapeTweetMetadata, TweetData } from "../lib/scraper";
+import {
+  hasExcludedLanguageKeyword,
+  scrapeTweetMetadata,
+  TweetData,
+} from "../lib/scraper";
 import { scrapePixivMetadata, PixivSeriesNavData } from "../lib/scraper-pixiv";
 import { autoTagPost } from "../lib/tagger";
 import { autoAssignSeriesForPost } from "../lib/series-detector";
@@ -32,6 +36,7 @@ interface ExtendedTweetData extends TweetData {
 }
 
 interface ScrapedResult {
+  originalPostId: string;
   artistName: string;
   translatorHandle: string;
   tweetId: string;
@@ -154,48 +159,6 @@ function containsBlacklistedArtist(text?: string | null): boolean {
 }
 // =========================================================================
 
-const EXCLUDED_LANG_KEYWORDS = [
-  "traducción al español",
-  "traduccion al español",
-  "traducción al espanol",
-  "traduccion al espanol",
-  "traducción",
-  "traduccion",
-  "español",
-  "espanol",
-  "spanish",
-  "スペイン訳版",
-  "スペイン訳",
-  "indonesian translation",
-  "indonesian trans",
-  "terjemahan indonesia",
-  "terjemahan bahasa",
-  "terjemahan",
-  "bahasa indonesia",
-  "bahasa",
-  "indonesia",
-  "indonesian",
-  "インドネシア語翻訳",
-  "インドネシア語訳",
-  "インドネシア訳",
-  "インドネシア語",
-  "tradução",
-  "traducao",
-  "português",
-  "portugues",
-  "traduction",
-
-  // Other games
-  "fate grand order",
-  "fate/grand order",
-  "blue archive",
-  "ブルーアーカイブ",
-  "ブルアカ",
-  "Kaguya",
-  "gakumas",
-  "arknights",
-];
-
 async function safeAutoTagPost(
   prismaClient: PrismaClient,
   postId: string,
@@ -275,8 +238,9 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
     } else {
       existing.partsCount += 1;
       existing.totalImages += p.imageCount || 1;
-      // Prefer Part 1 URL and cover image when root was also scraped
+      // Prefer Part 1 URL, originalPostId, and cover image when root was also scraped
       if (p.tweetId === groupKey || p.partNumber === 1) {
+        existing.originalPostId = p.originalPostId;
         existing.tweetUrl = p.tweetUrl;
         if (p.imageUrl) existing.imageUrl = p.imageUrl;
         if (p.artistName && p.artistName !== "Unknown Artist") {
@@ -286,6 +250,9 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
     }
   }
   const groupedPosts = Array.from(groupedMap.values());
+  const siteBaseUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL || "https://www.uma-index.top"
+  ).replace(/\/+$/, "");
 
   try {
     const CHUNK_SIZE = 10;
@@ -304,10 +271,12 @@ async function sendDiscordNotification(posts: ScrapedResult[]) {
           p.partsCount > 1
             ? ` [${p.partsCount} parts · ${p.totalImages}P]`
             : "";
+        const webUrl = `${siteBaseUrl}/post/${p.originalPostId}?tl=${p.tweetId}`;
 
         return {
           title: `${p.artistName} ➔ @${p.translatorHandle}${partSuffix}`,
-          url: p.tweetUrl,
+          url: webUrl,
+          description: `[📖 Read on Umazing Index](${webUrl})  •  [𝕏 View on X](${p.tweetUrl})`,
           color: 4044018,
           image: cleanImageUrl ? { url: cleanImageUrl } : undefined,
           footer: { text: `Tweet ID: ${p.tweetId}` },
@@ -413,9 +382,7 @@ function extractOriginalTweetUrl(
 }
 
 function isExcludedLanguage(text: string): boolean {
-  if (!text) return false;
-  const lower = text.toLowerCase();
-  return EXCLUDED_LANG_KEYWORDS.some((kw) => lower.includes(kw.toLowerCase()));
+  return hasExcludedLanguageKeyword(text);
 }
 
 function matchesTranslationKeywords(
@@ -430,14 +397,54 @@ function matchesTranslationKeywords(
 
 function extractOriginalPixivUrl(text: string): string | undefined {
   if (!text) return undefined;
-  // Thêm \d vào lookahead để chống regex backtracking nhả số cuối khi gặp "..."
+  // Support /artworks/<id>, /users/<uid>/artworks/<id>, /i/<id>, and member_illust.php?illust_id=<id>
+  // Guard with negative lookahead so truncated "...123..." URLs aren't captured partially
   const match = text.match(
-    /(?:https?:\/\/)?(?:www\.)?pixiv\.net\/(?:en\/)?artworks\/(\d+)(?!\d|\.\.\.|…)/i,
+    /(?:https?:\/\/)?(?:www\.)?pixiv\.net\/(?:en\/)?(?:(?:users\/\d+\/)?artworks\/(\d+)|i\/(\d+)|member_illust\.php\?[^\s]*illust_id=(\d+))(?!\d|\.\.\.|…)/i,
   );
-  if (match) {
-    return `https://www.pixiv.net/artworks/${match[1]}`;
+  const illustId = match?.[1] || match?.[2] || match?.[3];
+  if (illustId) {
+    return `https://www.pixiv.net/artworks/${illustId}`;
   }
   return undefined;
+}
+
+function hasTruncatedPixivArtworkUrl(text: string): boolean {
+  if (!text) return false;
+  return (
+    /pixiv\.net\/[^\s]*(?:\.\.\.|…)/i.test(text) ||
+    /pixiv\.net\/(?:en\/)?(?:(?:users\/\d+\/)?artworks|i|member_illust)/i.test(
+      text,
+    )
+  );
+}
+
+async function triggerSiteRevalidate(): Promise<void> {
+  const siteBaseUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL || "https://www.uma-index.top"
+  ).replace(/\/+$/, "");
+  const secret = process.env.REVALIDATE_SECRET || "umazing_secret_2026";
+  const url = `${siteBaseUrl}/api/revalidate?secret=${encodeURIComponent(secret)}`;
+
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok) {
+      console.log(`🔄 Revalidated live website cache (${siteBaseUrl}).`);
+    } else {
+      const body = await res.text().catch(() => "");
+      console.warn(
+        `⚠️ Website revalidate returned HTTP ${res.status}: ${body.slice(0, 150)}`,
+      );
+    }
+  } catch (err) {
+    console.warn(
+      `⚠️ Failed to trigger website cache revalidation (non-fatal):`,
+      formatError(err),
+    );
+  }
 }
 
 async function expandTcoLinksInText(text: string): Promise<string> {
@@ -1073,10 +1080,13 @@ async function scrapeNSFWWithBrowser(
       let domQuotedUrl: string | undefined;
       let domQuotedId: string | undefined;
       const cleanSelfHandle = handle.replace(/^@/, "").toLowerCase();
-      if (quoteBlock) {
-        const qLinks = Array.from(
-          quoteBlock.querySelectorAll('a[href*="/status/"]'),
-        );
+      const quoteContainers = Array.from(
+        art.querySelectorAll(
+          '[data-testid="quoteTweet"], [data-testid="tweetQuote"], div[role="link"]',
+        ),
+      );
+      for (const box of quoteContainers) {
+        const qLinks = Array.from(box.querySelectorAll('a[href*="/status/"]'));
         for (const ql of qLinks) {
           const qHref = ql.getAttribute("href") || "";
           const qm = qHref.match(
@@ -1088,6 +1098,7 @@ async function scrapeNSFWWithBrowser(
             break;
           }
         }
+        if (domQuotedUrl) break;
       }
 
       const currentIdx = allArticles.indexOf(art);
@@ -1253,12 +1264,13 @@ async function scrapeNSFWWithBrowser(
 async function discoverProfileTweetIds(
   context: BrowserContext,
   target: TranslatorTarget,
-): Promise<string[]> {
+): Promise<{ ids: string[]; sessionInvalid: boolean }> {
   const page = await context.newPage();
   const discoveredIds = new Set<string>();
   const seenProfileIds = new Set<string>();
   const cleanHandle = target.handle.replace(/^@/, "");
   const profileUrl = `https://x.com/${cleanHandle}`;
+  let sessionInvalid = false;
 
   console.log(`   👤 [@${cleanHandle}] Fallback profile URL: ${profileUrl}`);
   attachGraphQLErrorLogger(page, `@${cleanHandle} profile`);
@@ -1275,7 +1287,10 @@ async function discoverProfileTweetIds(
       page,
       `@${cleanHandle} profile`,
     );
-    if (!sessionOk) return [];
+    if (!sessionOk) {
+      sessionInvalid = true;
+      return { ids: [], sessionInvalid };
+    }
 
     // Vượt cổng cảnh báo profile nhạy cảm (nếu có)
     const profileGateSelectors = [
@@ -1300,7 +1315,7 @@ async function discoverProfileTweetIds(
       console.log(
         `   ⚠️ [@${cleanHandle}] No tweets rendered on profile fallback.`,
       );
-      return [];
+      return { ids: [], sessionInvalid };
     }
 
     let emptyScrollCount = 0;
@@ -1419,13 +1434,13 @@ async function discoverProfileTweetIds(
     await page.close().catch(() => {});
   }
 
-  return Array.from(discoveredIds);
+  return { ids: Array.from(discoveredIds), sessionInvalid };
 }
 
 async function discoverLatestTweetIds(
   context: BrowserContext,
   target: TranslatorTarget,
-): Promise<string[]> {
+): Promise<{ ids: string[]; sessionInvalid: boolean }> {
   const page = await context.newPage();
   const discoveredIds = new Set<string>();
   const cleanHandle = target.handle.replace(/^@/, "");
@@ -1465,7 +1480,7 @@ async function discoverLatestTweetIds(
     );
     if (!sessionOk) {
       sessionInvalid = true;
-      return [];
+      return { ids: [], sessionInvalid };
     }
 
     const tweetFound = await page
@@ -1577,14 +1592,14 @@ async function discoverLatestTweetIds(
     return discoverProfileTweetIds(context, target);
   }
 
-  return Array.from(discoveredIds);
+  return { ids: Array.from(discoveredIds), sessionInvalid };
 }
 
 async function processTranslatorLatest(
   context: BrowserContext,
   target: TranslatorTarget,
   errorLog: string[],
-): Promise<ScrapedResult[]> {
+): Promise<{ posts: ScrapedResult[]; sessionInvalid: boolean }> {
   const cleanHandle = target.handle.replace(/^@/, "");
   const translatorHandleWithAt = `@${cleanHandle}`;
 
@@ -1619,14 +1634,17 @@ async function processTranslatorLatest(
     },
   });
 
-  const tweetIdList = sortTweetIdsOldestFirst(
-    await discoverLatestTweetIds(context, target),
-  );
+  const discovery = await discoverLatestTweetIds(context, target);
+  if (discovery.sessionInvalid) {
+    return { posts: newScrapedPosts, sessionInvalid: true };
+  }
+
+  const tweetIdList = sortTweetIdsOldestFirst(discovery.ids);
   console.log(`   👉 Discovered ${tweetIdList.length} tweet IDs in window.`);
 
   if (tweetIdList.length === 0) {
     console.log(`   📊 Summary: Saved 0 | Existing/Skipped 0 | Failed 0`);
-    return newScrapedPosts;
+    return { posts: newScrapedPosts, sessionInvalid: false };
   }
 
   const existingRecords = await prisma.translatedPost.findMany({
@@ -1645,6 +1663,7 @@ async function processTranslatorLatest(
   const queuedIds = new Set(tweetIdList);
   const preCapturedChildren = new Map<string, ExtendedTweetData>();
   const verifiedThreadChildren = new Set<string>();
+  const backFetchedParents = new Set<string>();
 
   let skippedCount = 0;
   let failedCount = 0;
@@ -1653,6 +1672,7 @@ async function processTranslatorLatest(
   for (let idx = 0; idx < tweetIdList.length; idx++) {
     const tId = tweetIdList[idx];
     const isVerifiedChild = verifiedThreadChildren.has(tId);
+    const isBackFetchedParent = backFetchedParents.has(tId);
 
     if (existingTweetIds.has(tId)) {
       console.log(
@@ -1700,6 +1720,7 @@ async function processTranslatorLatest(
 
         if (
           !isVerifiedChild &&
+          !isBackFetchedParent &&
           !matchesTranslationKeywords(transData.text || "", target)
         ) {
           skippedCount++;
@@ -1724,6 +1745,7 @@ async function processTranslatorLatest(
         if (
           isExcludedLanguage(transData.text || "") ||
           (!isVerifiedChild &&
+            !isBackFetchedParent &&
             !matchesTranslationKeywords(transData.text || "", target))
         ) {
           console.log(`   🚫 [Skip Excluded Lang (Browser)] ID ${tId}`);
@@ -1811,9 +1833,11 @@ async function processTranslatorLatest(
         threadRes.isChildPart &&
         !threadRes.rootPostId &&
         threadRes.missingParentTweetId &&
-        !queuedIds.has(threadRes.missingParentTweetId)
+        !queuedIds.has(threadRes.missingParentTweetId) &&
+        !backFetchedParents.has(threadRes.missingParentTweetId)
       ) {
         const missingId = threadRes.missingParentTweetId;
+        backFetchedParents.add(missingId);
         console.log(
           `   🧵 [Thread Back-Fetch] ID ${tId} replies to older parent ${missingId}; pulling parent first...`,
         );
@@ -1832,10 +1856,27 @@ async function processTranslatorLatest(
             text: transData.text,
           });
         } catch (parentErr) {
+          const errMsg = formatError(parentErr);
+          const isPolicyBlocked =
+            errMsg.includes("[Blacklist") || errMsg.includes("[Blocked Language");
+
+          if (isPolicyBlocked) {
+            console.log(
+              `   ⛔ [Thread Back-Fetch] Parent ${missingId} was rejected by policy (${errMsg}). Skipping child ${tId}...`,
+            );
+            skippedCount++;
+            continue;
+          }
+
+          // Public API often fails on NSFW/Sensitive tweets — queue parent right BEFORE this child
+          // so our logged-in Playwright browser scrapes Part 1 first, then re-processes this child!
           console.warn(
-            `   ⚠️ Could not back-fetch parent tweet ${missingId}:`,
-            formatError(parentErr),
+            `   ⚠️ API back-fetch failed for parent ${missingId} (${errMsg}); queuing for logged-in browser scrape ahead of ${tId}...`,
           );
+          queuedIds.add(missingId);
+          tweetIdList.splice(idx, 0, missingId);
+          idx--;
+          continue;
         }
       }
 
@@ -1844,7 +1885,11 @@ async function processTranslatorLatest(
         transData.text || "",
       );
 
-      if (!originalPixivUrl && /pixiv\.net/i.test(transData.text || "")) {
+      if (
+        !usedBrowserForTrans &&
+        !originalPixivUrl &&
+        hasTruncatedPixivArtworkUrl(transData.text || "")
+      ) {
         console.log(
           `   🔍 ID ${tId}: Phát hiện link Pixiv bị rút gọn (...), đang mở trình duyệt lấy full URL...`,
         );
@@ -1860,6 +1905,13 @@ async function processTranslatorLatest(
           if (fullBrowserData.quotedTweetUrl && !transData.quotedTweetUrl) {
             transData.quotedTweetUrl = fullBrowserData.quotedTweetUrl;
           }
+          if (
+            fullBrowserData.inReplyToTweetId &&
+            !transData.inReplyToTweetId
+          ) {
+            transData.inReplyToTweetId = fullBrowserData.inReplyToTweetId;
+            transData.inReplyToHandle = fullBrowserData.inReplyToHandle;
+          }
           if (fullBrowserData.text) {
             transData.text = await expandTcoLinksInText(fullBrowserData.text);
             originalPixivUrl = extractOriginalPixivUrl(transData.text);
@@ -1869,7 +1921,7 @@ async function processTranslatorLatest(
 
       let originalTweetUrl: string | undefined = transData.quotedTweetUrl;
 
-      if (!originalPixivUrl && !/pixiv\.net/i.test(transData.text || "")) {
+      if (!originalPixivUrl) {
         if (!originalTweetUrl) {
           originalTweetUrl = extractOriginalTweetUrl(
             transData.text || "",
@@ -1878,9 +1930,24 @@ async function processTranslatorLatest(
           );
         }
 
-        // Skip extra browser quote lookup if this is a thread child part that can inherit Part 1's source
+        // Direct reply-to-artist detection: translator replied directly under the original artist's tweet
         if (
           !originalTweetUrl &&
+          transData.inReplyToTweetId &&
+          transData.inReplyToTweetId !== tId &&
+          transData.inReplyToHandle &&
+          normalizeHandle(transData.inReplyToHandle) !==
+            cleanHandle.toLowerCase()
+        ) {
+          const replyAuthor = transData.inReplyToHandle.replace(/^@/, "");
+          originalTweetUrl = `https://x.com/${replyAuthor}/status/${transData.inReplyToTweetId}`;
+        }
+
+        // Skip extra browser quote lookup if we already inspected this exact tweet in Playwright,
+        // or if this is a thread child part that can inherit Part 1's source
+        if (
+          !originalTweetUrl &&
+          !usedBrowserForTrans &&
           !(threadRes.isChildPart && threadRes.inheritedOriginalPostId)
         ) {
           console.log(
@@ -1947,7 +2014,6 @@ async function processTranslatorLatest(
           const artist = await prisma.creator.upsert({
             where: { handle: artistHandle },
             update: {
-              role: "ARTIST",
               name: pixivData.artistName,
               profileUrl: pixivData.profileUrl,
             },
@@ -2054,7 +2120,6 @@ async function processTranslatorLatest(
           const artist = await prisma.creator.upsert({
             where: { handle: artistHandle },
             update: {
-              role: "ARTIST",
               ...(validArtistName ? { name: validArtistName } : {}),
             },
             create: {
@@ -2243,6 +2308,7 @@ async function processTranslatorLatest(
       }
 
       newScrapedPosts.push({
+        originalPostId,
         artistName: fallbackArtistName,
         translatorHandle: cleanHandle,
         tweetId: transData.tweetId,
@@ -2282,7 +2348,7 @@ async function processTranslatorLatest(
     `   📊 Summary: Saved ${newScrapedPosts.length} | Existing/Skipped ${skippedCount} | Failed ${failedCount}`,
   );
 
-  return newScrapedPosts;
+  return { posts: newScrapedPosts, sessionInvalid: false };
 }
 
 const isHeadless = process.env.HEADLESS !== "false";
@@ -2415,6 +2481,8 @@ async function runQuickUpdate() {
       `🚀 Starting quick update across ${targetsToRun.length} translator(s)...`,
     );
 
+    let sessionAborted = false;
+
     for (const target of targetsToRun) {
       if (isTranslatorBlacklisted(target.handle)) {
         console.log(
@@ -2424,12 +2492,23 @@ async function runQuickUpdate() {
       }
 
       try {
-        const results = await processTranslatorLatest(
+        const result = await processTranslatorLatest(
           context,
           target,
           errorLog,
         );
-        totalNewPosts = totalNewPosts.concat(results);
+        totalNewPosts = totalNewPosts.concat(result.posts);
+
+        if (result.sessionInvalid) {
+          sessionAborted = true;
+          errorLog.push(
+            `X session expired or challenged while checking @${normalizeHandle(target.handle)}. Please refresh TWITTER_AUTH_TOKEN and TWITTER_CT0!`,
+          );
+          console.error(
+            `🚨 Aborting remaining translators because X session is invalid.`,
+          );
+          break;
+        }
       } catch (translatorErr) {
         const msg = `Translator @${normalizeHandle(target.handle)} failed: ${formatError(translatorErr)}`;
         errorLog.push(msg);
@@ -2439,11 +2518,17 @@ async function runQuickUpdate() {
       console.log(`⏳ Cooldown for 3 seconds before next translator...`);
       await sleep(3000);
     }
+    if (sessionAborted) {
+      console.error(
+        `⚠️ Run aborted early due to invalid X session (alert will be sent to Discord).`,
+      );
+    }
   } finally {
     await browser.close().catch(() => {});
   }
 
   if (totalNewPosts.length > 0) {
+    await triggerSiteRevalidate();
     await sendDiscordNotification(totalNewPosts);
   }
 
