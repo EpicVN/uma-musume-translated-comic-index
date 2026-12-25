@@ -566,17 +566,34 @@ export async function POST(req: NextRequest) {
             let artistInfo = "";
 
             if (scraped?.artistHandle) {
-              const artistHandle = scraped.artistHandle;
-              const artistName = scraped.artistName || artistHandle;
-              const profileUrl = `https://x.com/${artistHandle}`;
+              const cleanHandle = scraped.artistHandle.replace(/^@+/, "").trim();
+              const dbArtistHandle = `@${cleanHandle}`;
+              const artistName = scraped.artistName || cleanHandle;
+              const profileUrl = `https://x.com/${cleanHandle}`;
 
-              const creator = await prisma.creator.upsert({
-                where: { handle: artistHandle },
-                update: { name: artistName, profileUrl },
-                create: { handle: artistHandle, name: artistName, profileUrl, role: "ARTIST" },
+              const existingCreator = await prisma.creator.findFirst({
+                where: {
+                  OR: [
+                    { handle: { equals: dbArtistHandle, mode: "insensitive" } },
+                    { handle: { equals: cleanHandle, mode: "insensitive" } },
+                  ],
+                },
               });
+              const creator = existingCreator
+                ? await prisma.creator.update({
+                    where: { id: existingCreator.id },
+                    data: { name: artistName, profileUrl },
+                  })
+                : await prisma.creator.create({
+                    data: {
+                      handle: dbArtistHandle,
+                      name: artistName,
+                      profileUrl,
+                      role: "ARTIST",
+                    },
+                  });
               artistId = creator.id;
-              artistInfo = `Artist: **${artistName}** (\`@${artistHandle}\`)`;
+              artistInfo = `Artist: **${artistName}** (\`${dbArtistHandle}\`)`;
             }
 
             const existingOriginalPost = await prisma.originalPost.findUnique({ where: { tweetId } });

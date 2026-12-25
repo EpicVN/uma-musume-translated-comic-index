@@ -38,7 +38,7 @@ const getCachedCreatorOverview = (rawHandle: string) => {
     async () => {
       if (!clean) return null;
 
-      const creator = await prisma.creator.findFirst({
+      const candidates = await prisma.creator.findMany({
         where: {
           OR: [
             { handle: { equals: clean, mode: "insensitive" } },
@@ -53,10 +53,24 @@ const getCachedCreatorOverview = (rawHandle: string) => {
           profileUrl: true,
           role: true,
           createdAt: true,
+          _count: {
+            select: { originalPosts: true, translatedPosts: true },
+          },
         },
       });
 
-      if (!creator) return null;
+      if (candidates.length === 0) return null;
+
+      // Prefer canonical @handle row and the row with the most linked comics
+      candidates.sort((a, b) => {
+        const aTotal = a._count.originalPosts + a._count.translatedPosts;
+        const bTotal = b._count.originalPosts + b._count.translatedPosts;
+        if (aTotal !== bTotal) return bTotal - aTotal;
+        const aAt = a.handle.startsWith("@") ? 1 : 0;
+        const bAt = b.handle.startsWith("@") ? 1 : 0;
+        return bAt - aAt;
+      });
+      const creator = candidates[0];
 
       const [
         drawnCount,
@@ -230,7 +244,7 @@ const getCachedCreatorOverview = (rawHandle: string) => {
         coverImage: rawLatestCover ? getThumbnailUrl(rawLatestCover) : null,
       };
     },
-    [`creator-overview-v1-${lower}`],
+    [`creator-overview-v2-${lower}`],
     { revalidate: 120, tags: ["comics-feed"] },
   )();
 };

@@ -744,18 +744,31 @@ export async function PATCH(request: NextRequest) {
 
         let artistId: string | undefined;
         if (scraped?.artistHandle) {
-          const cleanHandle = scraped.artistHandle.replace(/^@+/, "");
+          const cleanHandle = scraped.artistHandle.replace(/^@+/, "").trim();
+          const dbArtistHandle = `@${cleanHandle}`;
           const artistName = scraped.artistName || cleanHandle;
-          const creator = await prisma.creator.upsert({
-            where: { handle: cleanHandle },
-            update: { name: artistName, profileUrl: `https://x.com/${cleanHandle}` },
-            create: {
-              handle: cleanHandle,
-              name: artistName,
-              profileUrl: `https://x.com/${cleanHandle}`,
-              role: "ARTIST",
+          const profileUrl = `https://x.com/${cleanHandle}`;
+          const existingCreator = await prisma.creator.findFirst({
+            where: {
+              OR: [
+                { handle: { equals: dbArtistHandle, mode: "insensitive" } },
+                { handle: { equals: cleanHandle, mode: "insensitive" } },
+              ],
             },
           });
+          const creator = existingCreator
+            ? await prisma.creator.update({
+                where: { id: existingCreator.id },
+                data: { name: artistName, profileUrl },
+              })
+            : await prisma.creator.create({
+                data: {
+                  handle: dbArtistHandle,
+                  name: artistName,
+                  profileUrl,
+                  role: "ARTIST",
+                },
+              });
           artistId = creator.id;
         }
 
