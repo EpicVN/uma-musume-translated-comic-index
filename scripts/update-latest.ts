@@ -15,6 +15,7 @@ import {
 } from "../lib/thread-linker";
 import { chromium, Browser, BrowserContext, Page, Response } from "playwright";
 import * as dotenv from "dotenv";
+import * as fs from "fs";
 
 import translatorsData from "../config/translators.json";
 
@@ -48,6 +49,21 @@ interface ScrapedResult {
 }
 
 const TARGET_TRANSLATORS: TranslatorTarget[] = translatorsData;
+const ENABLE_PROFILE_FALLBACK = process.env.ENABLE_PROFILE_FALLBACK === "true";
+const CHECKPOINT_SETTING_KEY = "crawler_checkpoint";
+const CHECKPOINT_TTL_MS = 20 * 60 * 60 * 1000; // 20h (< 24h daily batch cycle)
+
+interface ScopeCheckpoint {
+  scope: string;
+  stoppedHandle: string;
+  completedHandles: string[];
+  remainingHandles: string[];
+  updatedAt: string;
+}
+
+interface CrawlerCheckpointStore {
+  pendingByScope: Record<string, ScopeCheckpoint>;
+}
 
 // Calculate sliding window: from 3 days ago until tomorrow (current + 1 day)
 const now = new Date();
@@ -319,7 +335,9 @@ async function sendDiscordAlert(
   errorMessage: string,
   isPartialWarning = false,
 ) {
-  const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
+  // Never post crawler errors into the public DISCORD_WEBHOOK_URL announcement channel.
+  // Only send to a dedicated private DISCORD_ALERT_WEBHOOK_URL if explicitly configured.
+  const webhookUrl = process.env.DISCORD_ALERT_WEBHOOK_URL?.trim();
   if (!webhookUrl) return;
 
   const header = isPartialWarning
@@ -342,6 +360,209 @@ async function sendDiscordAlert(
   } catch (err) {
     console.error(" ⚠️ Failed to send Discord alert:", err);
   }
+}
+
+function appendGitHubStepSummary(markdown: string): void {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  try {
+    fs.appendFileSync(summaryPath, `${markdown}\n`, "utf8");
+  } catch (err) {
+    console.warn(" ⚠️ Failed to write GITHUB_STEP_SUMMARY:", formatError(err));
+  }
+}
+
+function parseCheckpointStore(raw: unknown): CrawlerCheckpointStore {
+  const nowMs = Date.now();
+  const pendingByScope: Record<string, ScopeCheckpoint> = {};
+
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const rawMap = obj.pendingByScope;
+    if (rawMap && typeof rawMap === "object") {
+      for (const [scope, entry] of Object.entries(
+        rawMap as Record<string, unknown>,
+      )) {
+        if (!entry || typeof entry !== "object") continue;
+        const cp = entry as Record<string, unknown>;
+        const updatedAt =
+          typeof cp.updatedAt === "string" ? cp.updatedAt : "";
+        const updatedMs = new Date(updatedAt).getTime();
+        if (isNaN(updatedMs) || nowMs - updatedMs > CHECKPOINT_TTL_MS) {
+          continue; // Expired (>20h old)
+        }
+        const remainingHandles = Array.isArray(cp.remainingHandles)
+          ? cp.remainingHandles
+              .filter((h): h is string => typeof h === "string" && h.length > 0)
+              .map((h) => normalizeHandle(h))
+          : [];
+        if (remainingHandles.length === 0) continue;
+
+        const completedHandles = Array.isArray(cp.completedHandles)
+          ? cp.completedHandles
+              .filter((h): h is string => typeof h === "string" && h.length > 0)
+              .map((h) => normalizeHandle(h))
+          : [];
+        const stoppedHandle =
+          typeof cp.stoppedHandle === "string"
+            ? normalizeHandle(cp.stoppedHandle)
+            : remainingHandles[0];
+
+        pendingByScope[scope] = {
+          scope,
+          stoppedHandle,
+          completedHandles,
+          remainingHandles,
+          updatedAt,
+        };
+      }
+    }
+  }
+
+  return { pendingByScope };
+}
+
+async function loadCheckpointStore(): Promise<CrawlerCheckpointStore> {
+  try {
+    const setting = await prisma.siteSetting.findUnique({
+      where: { key: CHECKPOINT_SETTING_KEY },
+    });
+    return parseCheckpointStore(setting?.value);
+  } catch (err) {
+    console.warn(
+      "⚠️ Failed to load crawler checkpoint from DB (continuing without checkpoint):",
+      formatError(err),
+    );
+    return { pendingByScope: {} };
+  }
+}
+
+async function saveScopeCheckpoint(checkpoint: ScopeCheckpoint): Promise<void> {
+  try {
+    const store = await loadCheckpointStore();
+    store.pendingByScope[checkpoint.scope] = checkpoint;
+    await prisma.siteSetting.upsert({
+      where: { key: CHECKPOINT_SETTING_KEY },
+      update: {
+        value: JSON.parse(JSON.stringify(store)),
+        updatedBy: "crawler",
+      },
+      create: {
+        key: CHECKPOINT_SETTING_KEY,
+        value: JSON.parse(JSON.stringify(store)),
+        updatedBy: "crawler",
+      },
+    });
+    console.log(
+      `💾 Saved resume checkpoint for [${checkpoint.scope}]: stopped at @${checkpoint.stoppedHandle} (${checkpoint.remainingHandles.length} remaining).`,
+    );
+  } catch (err) {
+    console.error("⚠️ Failed to save crawler checkpoint:", formatError(err));
+  }
+}
+
+async function clearScopeCheckpoint(scope: string): Promise<void> {
+  try {
+    const store = await loadCheckpointStore();
+    if (!store.pendingByScope[scope]) return;
+    delete store.pendingByScope[scope];
+
+    if (Object.keys(store.pendingByScope).length === 0) {
+      await prisma.siteSetting
+        .delete({ where: { key: CHECKPOINT_SETTING_KEY } })
+        .catch(() => {});
+    } else {
+      await prisma.siteSetting.upsert({
+        where: { key: CHECKPOINT_SETTING_KEY },
+        update: {
+          value: JSON.parse(JSON.stringify(store)),
+          updatedBy: "crawler",
+        },
+        create: {
+          key: CHECKPOINT_SETTING_KEY,
+          value: JSON.parse(JSON.stringify(store)),
+          updatedBy: "crawler",
+        },
+      });
+    }
+    console.log(`🧹 Cleared resume checkpoint for [${scope}].`);
+  } catch (err) {
+    console.warn("⚠️ Failed to clear crawler checkpoint:", formatError(err));
+  }
+}
+
+async function clearAllCheckpoints(): Promise<void> {
+  try {
+    await prisma.siteSetting
+      .delete({ where: { key: CHECKPOINT_SETTING_KEY } })
+      .catch(() => {});
+    console.log("🧹 Cleared all saved crawler checkpoints.");
+  } catch (err) {
+    console.warn("⚠️ Failed to clear all checkpoints:", formatError(err));
+  }
+}
+
+function sliceTranslatorsByBatch(
+  all: TranslatorTarget[],
+  batchIndex: number,
+  totalBatches: number,
+): TranslatorTarget[] {
+  const base = Math.floor(all.length / totalBatches);
+  const rem = all.length % totalBatches;
+  const start = (batchIndex - 1) * base + Math.min(batchIndex - 1, rem);
+  const size = base + (batchIndex <= rem ? 1 : 0);
+  return all.slice(start, start + size);
+}
+
+function parseBatchSpec(
+  raw?: string,
+): { batchIndex: number; totalBatches: number } | null {
+  if (!raw) return null;
+  const m = raw.trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (!m) return null;
+  const batchIndex = parseInt(m[1], 10);
+  const totalBatches = parseInt(m[2], 10);
+  if (
+    isNaN(batchIndex) ||
+    isNaN(totalBatches) ||
+    totalBatches < 1 ||
+    batchIndex < 1 ||
+    batchIndex > totalBatches
+  ) {
+    return null;
+  }
+  return { batchIndex, totalBatches };
+}
+
+function parseRunOptions(): {
+  singleHandle?: string;
+  batchArg: string;
+  startFrom?: string;
+  resetCheckpoint: boolean;
+} {
+  let singleHandle = process.env.CRAWLER_TRANSLATOR?.trim() || undefined;
+  let batchArg = process.env.CRAWLER_BATCH?.trim() || "auto";
+  let startFrom = process.env.CRAWLER_START_FROM?.trim() || undefined;
+  let resetCheckpoint = process.env.CRAWLER_RESET_CHECKPOINT === "true";
+
+  for (const arg of process.argv.slice(2)) {
+    if (arg === "--reset-checkpoint") {
+      resetCheckpoint = true;
+    } else if (arg.startsWith("--batch=")) {
+      batchArg = arg.slice("--batch=".length).trim();
+    } else if (arg.startsWith("--start-from=")) {
+      startFrom = arg.slice("--start-from=".length).trim();
+    } else if (!arg.startsWith("--") && !singleHandle) {
+      singleHandle = arg.trim();
+    }
+  }
+
+  return {
+    singleHandle: singleHandle ? normalizeHandle(singleHandle) : undefined,
+    batchArg: batchArg.toLowerCase(),
+    startFrom: startFrom ? normalizeHandle(startFrom) : undefined,
+    resetCheckpoint,
+  };
 }
 
 function parseValidDate(dateStr?: string, tweetId?: string): Date {
@@ -1584,12 +1805,17 @@ async function discoverLatestTweetIds(
     await page.close().catch(() => {});
   }
 
-  // 🌟 Fallback sang trang profile nếu Search trả về 0 bài và phiên vẫn hợp lệ
+  // 🌟 Fallback sang trang profile chỉ chạy khi ENABLE_PROFILE_FALLBACK=true
   if (!sessionInvalid && discoveredIds.size === 0) {
+    if (ENABLE_PROFILE_FALLBACK) {
+      console.log(
+        `   🔄 [@${cleanHandle}] Search returned 0 tweets. Falling back to direct profile timeline...`,
+      );
+      return discoverProfileTweetIds(context, target);
+    }
     console.log(
-      `   🔄 [@${cleanHandle}] Search returned 0 tweets. Falling back to direct profile timeline...`,
+      `   ⏭️ [@${cleanHandle}] Search returned 0 tweets (profile fallback disabled).`,
     );
-    return discoverProfileTweetIds(context, target);
   }
 
   return { ids: Array.from(discoveredIds), sessionInvalid };
@@ -2385,6 +2611,8 @@ async function runQuickUpdate() {
   const authToken = process.env.TWITTER_AUTH_TOKEN?.trim();
   const ct0 = process.env.TWITTER_CT0?.trim();
 
+  const runOptions = parseRunOptions();
+
   console.log("🔍 Environment Check:");
   console.log(
     " - DATABASE_URL:",
@@ -2396,14 +2624,116 @@ async function runQuickUpdate() {
     " - DISCORD_WEBHOOK_URL:",
     process.env.DISCORD_WEBHOOK_URL ? "Loaded" : "MISSING",
   );
+  console.log(
+    " - ENABLE_PROFILE_FALLBACK:",
+    ENABLE_PROFILE_FALLBACK ? "true" : "false (default)",
+  );
+  console.log(" - CRAWLER_BATCH:", runOptions.batchArg);
 
-  const cliFilter = process.argv[2]?.replace(/^@/, "").toLowerCase();
-  const targetsToRun = cliFilter
-    ? TARGET_TRANSLATORS.filter((t) => normalizeHandle(t.handle) === cliFilter)
-    : TARGET_TRANSLATORS;
+  if (runOptions.resetCheckpoint) {
+    await clearAllCheckpoints();
+  }
+
+  let activeScope = "all";
+  let useCheckpoint = true;
+  let baseTargets: TranslatorTarget[] = TARGET_TRANSLATORS;
+  let targetsToRun: TranslatorTarget[] = [];
+  let priorCompletedHandles: string[] = [];
+  let resumedFromHandle: string | undefined;
+
+  if (runOptions.singleHandle) {
+    useCheckpoint = false;
+    activeScope = `single:${runOptions.singleHandle}`;
+    targetsToRun = TARGET_TRANSLATORS.filter(
+      (t) => normalizeHandle(t.handle) === runOptions.singleHandle,
+    );
+    if (targetsToRun.length === 0) {
+      console.warn(
+        `⚠️ No translator matched filter "@${runOptions.singleHandle}".`,
+      );
+      return;
+    }
+  } else {
+    const checkpointStore = await loadCheckpointStore();
+    const batchSpec = parseBatchSpec(runOptions.batchArg);
+
+    if (batchSpec) {
+      activeScope = `batch:${batchSpec.batchIndex}/${batchSpec.totalBatches}`;
+      baseTargets = sliceTranslatorsByBatch(
+        TARGET_TRANSLATORS,
+        batchSpec.batchIndex,
+        batchSpec.totalBatches,
+      );
+    } else if (
+      runOptions.batchArg === "auto" ||
+      runOptions.batchArg === "resume"
+    ) {
+      const pendingList = Object.values(checkpointStore.pendingByScope).sort(
+        (a, b) =>
+          new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime(),
+      );
+      if (pendingList.length > 0 && !runOptions.startFrom) {
+        const chosen = pendingList[0];
+        activeScope = chosen.scope;
+        const chosenBatch = parseBatchSpec(chosen.scope.replace(/^batch:/, ""));
+        baseTargets = chosenBatch
+          ? sliceTranslatorsByBatch(
+              TARGET_TRANSLATORS,
+              chosenBatch.batchIndex,
+              chosenBatch.totalBatches,
+            )
+          : TARGET_TRANSLATORS;
+      } else {
+        activeScope = "all";
+        baseTargets = TARGET_TRANSLATORS;
+      }
+    } else {
+      activeScope = "all";
+      baseTargets = TARGET_TRANSLATORS;
+    }
+
+    if (runOptions.startFrom) {
+      const startIdx = baseTargets.findIndex(
+        (t) => normalizeHandle(t.handle) === runOptions.startFrom,
+      );
+      if (startIdx < 0) {
+        console.warn(
+          `⚠️ Start-from handle "@${runOptions.startFrom}" was not found in scope [${activeScope}].`,
+        );
+        return;
+      }
+      priorCompletedHandles = baseTargets
+        .slice(0, startIdx)
+        .map((t) => normalizeHandle(t.handle));
+      targetsToRun = baseTargets.slice(startIdx);
+      console.log(
+        `⏩ Manual start-from @${runOptions.startFrom} in [${activeScope}]: running ${targetsToRun.length}/${baseTargets.length} translator(s).`,
+      );
+    } else {
+      const savedCheckpoint = checkpointStore.pendingByScope[activeScope];
+      if (savedCheckpoint && savedCheckpoint.remainingHandles.length > 0) {
+        const remainingSet = new Set(savedCheckpoint.remainingHandles);
+        const resumed = baseTargets.filter((t) =>
+          remainingSet.has(normalizeHandle(t.handle)),
+        );
+        if (resumed.length > 0) {
+          targetsToRun = resumed;
+          priorCompletedHandles = savedCheckpoint.completedHandles;
+          resumedFromHandle = savedCheckpoint.stoppedHandle;
+          console.log(
+            `🔁 Resuming [${activeScope}] from saved checkpoint (@${savedCheckpoint.stoppedHandle}): ${targetsToRun.length}/${baseTargets.length} remaining translator(s).`,
+          );
+        } else {
+          targetsToRun = baseTargets;
+        }
+      } else {
+        targetsToRun = baseTargets;
+      }
+    }
+  }
 
   if (targetsToRun.length === 0) {
-    console.warn(`⚠️ No translator matched CLI filter "@${cliFilter}".`);
+    console.warn(`⚠️ No translators selected for scope [${activeScope}].`);
     return;
   }
 
@@ -2411,6 +2741,10 @@ async function runQuickUpdate() {
 
   let totalNewPosts: ScrapedResult[] = [];
   const errorLog: string[] = [];
+  let sessionAborted = false;
+  let abortedAtHandle: string | undefined;
+  let remainingHandlesOnAbort: string[] = [];
+  const completedHandles = new Set<string>(priorCompletedHandles);
 
   try {
     let customUserAgent: string | undefined;
@@ -2478,16 +2812,18 @@ async function runQuickUpdate() {
     }
 
     console.log(
-      `🚀 Starting quick update across ${targetsToRun.length} translator(s)...`,
+      `🚀 Starting quick update [${activeScope}] across ${targetsToRun.length} translator(s)${resumedFromHandle ? ` (resumed from @${resumedFromHandle})` : ""}...`,
     );
 
-    let sessionAborted = false;
+    for (let i = 0; i < targetsToRun.length; i++) {
+      const target = targetsToRun[i];
+      const normalizedTarget = normalizeHandle(target.handle);
 
-    for (const target of targetsToRun) {
       if (isTranslatorBlacklisted(target.handle)) {
         console.log(
-          `\n⛔ [Blacklist - Translator] Skipping @${normalizeHandle(target.handle)}...`,
+          `\n⛔ [Blacklist - Translator] Skipping @${normalizedTarget}...`,
         );
+        completedHandles.add(normalizedTarget);
         continue;
       }
 
@@ -2501,27 +2837,44 @@ async function runQuickUpdate() {
 
         if (result.sessionInvalid) {
           sessionAborted = true;
+          abortedAtHandle = normalizedTarget;
+          remainingHandlesOnAbort = targetsToRun
+            .slice(i)
+            .map((t) => normalizeHandle(t.handle));
           errorLog.push(
-            `X session expired or challenged while checking @${normalizeHandle(target.handle)}. Please refresh TWITTER_AUTH_TOKEN and TWITTER_CT0!`,
+            `X session expired or challenged while checking @${normalizedTarget} (${activeScope}, ${remainingHandlesOnAbort.length} remaining). Please refresh TWITTER_AUTH_TOKEN and TWITTER_CT0!`,
           );
           console.error(
-            `🚨 Aborting remaining translators because X session is invalid.`,
+            `🚨 Aborting remaining ${remainingHandlesOnAbort.length} translator(s) in [${activeScope}] because X session is invalid or challenged.`,
           );
           break;
         }
+
+        completedHandles.add(normalizedTarget);
       } catch (translatorErr) {
-        const msg = `Translator @${normalizeHandle(target.handle)} failed: ${formatError(translatorErr)}`;
+        const msg = `Translator @${normalizedTarget} failed: ${formatError(translatorErr)}`;
         errorLog.push(msg);
         console.error(`❌ ${msg}`, translatorErr);
       }
 
-      console.log(`⏳ Cooldown for 3 seconds before next translator...`);
-      await sleep(3000);
+      if (i < targetsToRun.length - 1) {
+        console.log(`⏳ Cooldown for 5 seconds before next translator...`);
+        await sleep(5000);
+      }
     }
-    if (sessionAborted) {
-      console.error(
-        `⚠️ Run aborted early due to invalid X session (alert will be sent to Discord).`,
-      );
+
+    if (useCheckpoint) {
+      if (sessionAborted && abortedAtHandle) {
+        await saveScopeCheckpoint({
+          scope: activeScope,
+          stoppedHandle: abortedAtHandle,
+          completedHandles: Array.from(completedHandles),
+          remainingHandles: remainingHandlesOnAbort,
+          updatedAt: new Date().toISOString(),
+        });
+      } else {
+        await clearScopeCheckpoint(activeScope);
+      }
     }
   } finally {
     await browser.close().catch(() => {});
@@ -2534,13 +2887,49 @@ async function runQuickUpdate() {
 
   if (errorLog.length > 0) {
     console.warn(
-      `\n⚠️ Completed with ${errorLog.length} non-fatal error(s):\n - ${errorLog.join("\n - ")}`,
+      `\n⚠️ Completed with ${errorLog.length} error(s):\n - ${errorLog.join("\n - ")}`,
     );
     await sendDiscordAlert(errorLog.join("\n"), true);
   }
 
+  if (sessionAborted && abortedAtHandle) {
+    const remainingPreview = remainingHandlesOnAbort
+      .map((h) => `@${h}`)
+      .join(", ");
+    appendGitHubStepSummary(
+      [
+        `### ❌ X Session Challenged / Expired`,
+        `- **Scope:** \`${activeScope}\``,
+        `- **Stopped at:** \`@${abortedAtHandle}\``,
+        `- **New posts saved before stopping:** **${totalNewPosts.length}**`,
+        `- **Remaining translators (${remainingHandlesOnAbort.length}):** ${remainingPreview}`,
+        ``,
+        `#### 👉 How to resume`,
+        `1. Verify your X session in your browser and update \`TWITTER_AUTH_TOKEN\` & \`TWITTER_CT0\` in **Repository Secrets**.`,
+        `2. Click **Re-run failed jobs** (or **Run workflow** with \`batch = auto\`) — the crawler will automatically resume from \`@${abortedAtHandle}\`.`,
+      ].join("\n"),
+    );
+
+    console.error(
+      `::error title=X Session Challenged::Stopped at @${abortedAtHandle} in [${activeScope}] (${remainingHandlesOnAbort.length} remaining). Update TWITTER_AUTH_TOKEN & TWITTER_CT0 in GitHub Secrets, then click "Re-run failed jobs" or "Run workflow" (batch=auto) to resume.`,
+    );
+    // Exit non-zero so GitHub Actions automatically sends a failure email alert
+    process.exitCode = 1;
+    return;
+  }
+
+  appendGitHubStepSummary(
+    [
+      `### ✅ Auto Update Complete`,
+      `- **Scope:** \`${activeScope}\``,
+      `- **Translators checked:** ${targetsToRun.length}`,
+      `- **New posts saved:** **${totalNewPosts.length}**`,
+      `- **Non-fatal errors:** ${errorLog.length}`,
+    ].join("\n"),
+  );
+
   console.log(
-    `\n🎉 UPDATE COMPLETE! Total new posts: ${totalNewPosts.length} | Partial errors: ${errorLog.length}`,
+    `\n🎉 UPDATE COMPLETE [${activeScope}]! Total new posts: ${totalNewPosts.length} | Partial errors: ${errorLog.length}`,
   );
 }
 
